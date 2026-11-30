@@ -1,0 +1,2022 @@
+---
+title: "Business Case : <span style='background-color: #b2f4f4c0;'>Synthetic</span> Data Generation for <span style='background-color: #7FFF00;'>Ecobank Togo </span>"
+author: "Maurice Teko"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    code_folding: show
+    df_print: paged
+---
+
+
+```{r library_and_packages_donwload, echo=FALSE,results='hide',error=FALSE, warning=FALSE, message=FALSE}
+
+set.seed(1313)
+rm(list = ls())
+#library(recipes)
+library(rsample)
+library(parsnip)
+library(tidyverse)
+#library(tidymodels)
+library(ranger)
+library(Metrics)
+library(tidyr)
+library(dplyr)
+library(scales)
+library(ggplot2)
+# library(ggthemr)
+library("paletteer")
+library(ggthemes)
+library(gridExtra)
+#library(data.table)
+options(kableExtra.auto_format = FALSE)
+library("kableExtra")
+
+```
+
+
+
+```{r Parallel_backend, echo=FALSE,results='hide',error=FALSE, warning=FALSE, message=FALSE}
+
+as.rel_freq <- function(x, rel_freq_col = "rel.freq", ...) {
+  class(x) <- c("rel_freq", class(x))
+  attributes(x)[["rel_freq_col"]] <- rel_freq_col
+  x
+}
+print.rel_freq <- function(x, ...) {
+  freq_col <- attributes(x)[["rel_freq_col"]]
+  x[[freq_col]] <- paste0(round(100 * x[[freq_col]], 0), "%")
+  class(x) <- class(x)[!class(x)%in% "rel_freq"]
+  print(x)
+}
+
+
+convert_excel_dates <-
+    function(x){
+        case_when(
+            str_detect(x, "^[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4}$") ~ mdy(x),   # handles values imported as text values in the format "MM/DD/YYYY"
+            str_detect(x, "^[0-9]{5}$")                         ~ x |> as.integer() |> as.Date(origin = as.Date("1899-12-30")),  # handles values imported as numbers expressed as days since 1899-12-30 (Microsoft's convention)
+            TRUE                                                ~ NA_Date_  # default case, no applicable date format, returns a missing date value
+        )
+    }
+
+suppressWarnings(if(!require("pacman")) install.packages("pacman"))
+pacman::p_load("FactoMineR", "factoextra")
+
+```
+
+
+# Context & Rationale 
+In data-driven industries, accessing production-grade, real-world banking data is often restricted by stringent data privacy regulations (such as GDPR or local banking secrecy laws), security compliance, and confidentiality agreements. This limitation frequently stalls innovation, model testing, and collaborative development.To overcome this bottleneck, this project focuses on a study case of one the Bank called  ***Ecobank in Togo***  by demonstrating a robust alternative: ***Synthetic Data Generation***.   
+***Ecobank*** (officially known as ***Ecobank Transnational Inc.*** or ***ETI***) is the leading independent pan-African banking conglomerate.  
+Founded in 1985 through private sector initiatives with the support of ***ECOWAS***, its headquarters are located in Lomé, Togo.The bank was originally conceived to create a modern, majority African-owned financial institution to support economic development and regional integration. It was recently named Africa's Best Bank 2026 by Global Finance.  
+***Ecobank*** operates as a universal bank serving over 32 million customers through approximately 14,000 employees. Its services are organized around three main pillars:  
+
+- ***Consumer Banking***: Everyday banking services, deposit accounts, debit/credit cards, personal loans, microfinance, and money transfer services for individuals and the diaspora.    
+- ***Commercial Banking***: Solutions tailored for SMEs, local businesses, and micro-enterprises, notably through mobile payment solutions and export support.  
+
+- ***Corporate & Investment Banking***: Large-scale project financing, cash management, foreign exchange services, and cross-border trade finance solutions for governments, multinationals, and financial institutions.
+
+
+# The Objective
+
+The primary goal of this business case is to show ***what can be achieved even in the absolute absence of real historical data***. By leveraging business logic, domain expertise, and operational constraints, we can build high-fidelity data environments from scratch. There is so much to do with data science to gain business value. I want to generate commercial data to understand the business and drive few several use cases among :  
+-***Credit Scoring & Financial Inclusion (Risk Management)***  
+-***Fraud Detection***  
+-***Customer Hyper-Personalization & Retention***  
+-***Operational Efficiency & Liquidity Management***  
+-***ESG(Environmental, Social, and Governance) ***   
+
+
+# Methodology & Strategic Value
+
+Instead of relying on actual customer databases (we don't have), we generate synthetic data based entirely on ***simple, well-defined business hypotheses*** (e.g., typical customer segments, transaction frequencies, credit scoring distributions, and seasonal financial behaviors tailored to the Togolese market).  
+This approach delivers immediate strategic advantages:    
+1.  ***Accelerated Innovation ***: Enables data scientists and developers to build, test, and validate AI/ML pipelines and analytically dashboards immediately.  
+2. ***Zero Compliance Risk ***: Since the data contains no real customer footprint, it can be shared freely across teams, partners, and stakeholders without violating banking secrecy.  
+3. ***Scenario Prototyping ***: Allows the business to simulate "what-if" scenarios (e.g., predicting the impact of a new financial product or a sudden market shift) by simply tweaking the underlying generation hypotheses.  
+
+***Conclusion***: This framework proves that a lack of immediate data access is no longer a barrier to building advanced AI solutions for a financial institution like Ecobank Togo. We do not need real data to start creating real value.   
+***Just start something, even if you need to refine it***
+
+# Data    
+We define the exact parameters—like population size, country-specific geographic regions, demographic splits, and income distributions—using R studio's built-in distributions. We could have used also Python or any other open source tool.
+ 
+ ***1. Define the country's macro-specification parameters***  
+The population set here is not real, just a sample to generate data, as well as the regions density.
+```{r start_prerequis_1, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+# Load tidyverse for easy data manipulation
+library(tidyverse)
+
+set.seed(228) # Ensure reproducible randomness
+
+n_population <- 10000
+regions      <- c("North", "South", "East", "West", "Capital_Dist")
+region_probs <- c(0.20, 0.15, 0.15, 0.10, 0.40) # Capital is most dense
+```
+
+***2. Build the synthetic country dataset and Add 3.conditional variables (Income depends heavily on Age, Region, and Employment)***  
+
+```{r start_prerequis_3, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+
+
+synthetic_country <- tibble(
+  # Unique citizen identifier
+  citizen_id = 1:n_population,
+
+  # Geographic distribution based on country specification
+  region = sample(regions, size = n_population, replace = TRUE, prob = region_probs),
+
+  # Age distribution: Assuming a slightly aging demographic (e.g., European profile)
+  age = round(rnorm(n_population, mean = 43, sd = 15) %>% pmax(18) %>% pmin(95)),
+
+  # Employment status: Conditional baseline probability
+  employed = sample(c(TRUE, FALSE), size = n_population, replace = TRUE, prob = c(0.65, 0.25))
+) %>%
+ ### Add conditional variables (Income depends heavily on Age, Region, and Employment)
+
+  mutate(
+    annual_income_fcfa = case_when(
+      !employed ~ runif(n(), 5000, 12000), # Welfare/unemployment base
+      region == "Capital_Dist" ~ exp(rnorm(n(), mean = 10.8, sd = 0.4)), # Higher living cost/wages
+      TRUE ~ exp(rnorm(n(), mean = 10.2, sd = 0.3)) # Rural/other regions
+    ) %>% round(2)
+  )
+
+
+```
+
+Here is a set of sample  data we generate : synthetic_country
+
+```{r synthetic_country_0, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+# Preview the generated country data
+kbl(head(synthetic_country), caption = "sample data of of the customers table") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+
+# head(synthetic_country) %>%
+#   kbl(caption = "sample data of of the customers table") %>%
+#   kable_material_dark()
+
+```
+
+To ensure the synthetic data is credible, the following mappings were applied:  
+-***Bank_Name***:  ECOBANK.  
+-***Currencies***: Financial amounts (Revenue, Expenses, Balances, Transactions) in  CFA Franc (XOF).  
+-***Togo_Regions***: Maritime, Plateaux, Centrale, Kara, Savanes.  
+-***Togo_Cities***: Lomé, Atakpamé, Sokodé, Kara, Dapaong, Aného, Kpalimé, Tsévié.  
+All this is just assumptions and can be refine to match reality of experts.
+
+```{r methodo1_2, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+
+# 1. Chargement des packages requis
+library(tidyverse)
+library(lubridate)
+
+# set seed to unsure reproductibility
+set.seed(228) # country code
+
+# Number of rows to generate (Adjustable according to your needs)
+n_branches     <- 150
+n_customers    <- 2000
+n_transactions <- 5000
+
+# ==============================================================================
+# SELECTION OF TOGO (ECOBANK) SPECIFICATIONS
+# ==============================================================================
+
+togo_regions <- c("Maritime", "Plateaux", "Centrale", "Kara", "Savanes")
+togo_region_probs <- c(0.45, 0.20, 0.12, 0.13, 0.10) # Concentration forte sur le Maritime/Lomé
+
+togo_cities_mapping <- list(
+  "Maritime" = c("Lomé", "Aného", "Tsévié"),
+  "Plateaux" = c("Atakpamé", "Kpalimé"),
+  "Centrale" = c("Sokodé", "Blitta"),
+  "Kara"     = c("Kara", "Bafilo"),
+  "Savanes"  = c("Dapaong", "Mango")
+)
+
+customer_types <- c("Individual", "Business", "Employee")
+account_types  <- c("Savings", "Current", "Business")
+investment_types <- c("Fixed Deposit", "Recurring Deposit", "Mutual Fund")
+
+# ==============================================================================
+# DATASET 1: BRANCHES (ECOBANK Togo Branches)
+# ==============================================================================
+
+synthetic_branches <- tibble(
+  Branch_ID = 1000:(1000 + n_branches - 1),
+  Region    = sample(togo_regions, size = n_branches, replace = TRUE, prob = togo_region_probs)
+) %>%
+  rowwise() %>%
+  mutate(
+    # Sélection probabiliste d'une ville cohérente avec la région
+    City = sample(togo_cities_mapping[[Region]], 1),
+
+    # Échelle financière adaptée en FCFA (XOF)
+    Firm_Revenue = round(rnorm(1, mean = 45000000, sd = 15000000)),
+    Expenses     = round(Firm_Revenue * runif(1, 0.6, 0.95))
+  ) %>%
+  ungroup() %>%
+  mutate(
+    # Recalcul strict de la marge de profit basée sur les variables synthétisées
+    Profit_Margin = round(((Firm_Revenue - Expenses) / Firm_Revenue) * 100, 2)
+  )
+
+# Introduire artificiellement quelques valeurs manquantes (NA) pour coller au dataset source
+synthetic_branches$Firm_Revenue[sample(1:n_branches, 5)] <- NA
+
+# ==============================================================================
+# DATASET 2: CUSTOMERS (Clients ECOBANK Togo)
+# ==============================================================================
+
+print(" Clients dataset ...")
+
+synthetic_customers <- tibble(
+  Customer_ID   = 200000:(200000 + n_customers - 1),
+  Age           = round(rnorm(n_customers, mean = 38, sd = 12) %>% pmax(18) %>% pmin(85)),
+  Customer_Type = sample(customer_types, size = n_customers, replace = TRUE, prob = c(0.4, 0.35, 0.25)),
+  Bank_Name     = "ECOBANK",
+  Branch_ID     = sample(synthetic_branches$Branch_ID, size = n_customers, replace = TRUE)
+) %>%
+  # Joindre les infos géographiques réelles des agences pour éviter les incohérences agence/ville
+  left_join(synthetic_branches %>% select(Branch_ID, City, Region), by = "Branch_ID")
+
+# Injection de valeurs manquantes (NA) conformes au profil de qualité du fichier source [2]
+synthetic_customers$Age[sample.int(n_customers, 30)]           <- NA
+synthetic_customers$Customer_Type[sample.int(n_customers, 25)] <- NA
+synthetic_customers$City[sample.int(n_customers, 15)]          <- NA
+
+# ==============================================================================
+# DATASET 3: TRANSACTIONS (Transactions financières en FCFA)
+# ==============================================================================
+
+print("Transactions dataset generation ")
+
+# Génération de dates de transactions aléatoires sur les 3 dernières années
+start_date <- as.Date("2024-01-01")
+end_date   <- as.Date("2026-12-31")
+date_pool  <- seq.Date(start_date, end_date, by="day")
+
+synthetic_transactions <- tibble(
+  Transaction_ID     = 300000:(300000 + n_transactions - 1),
+  Customer_ID        = sample(synthetic_customers$Customer_ID, size = n_transactions, replace = TRUE),
+  Account_Type       = sample(account_types, size = n_transactions, replace = TRUE),
+
+  # Conversion financière cohérente avec l'économie togolaise (Montants en FCFA)
+  Total_Balance      = round(exp(rnorm(n_transactions, mean = 12, sd = 1.2))),
+  Transaction_Amount = round(exp(rnorm(n_transactions, mean = 9, sd = 1.1))),
+  Investment_Amount  = round(exp(rnorm(n_transactions, mean = 11, sd = 1.3))),
+
+  Investment_Type    = sample(investment_types, size = n_transactions, replace = TRUE),
+  Transaction_Date   = sample(date_pool, size = n_transactions, replace = TRUE)
+) %>%
+  mutate(
+    # S'assurer que le montant de la transaction ne dépasse pas absurdement le solde
+    Transaction_Amount = pmin(Transaction_Amount, Total_Balance * 0.5)
+  )
+
+
+```
+
+Let's  see three other sample of data we had just built:
+
+### Synthetic branches
+
+```{r view_2, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+head(synthetic_branches) %>%
+  kbl(caption = "SAMPLE OVERVIEW OF AGENCIES (TOGO)") %>%
+  kable_classic_2()
+```
+
+### Customers synthetic dataset
+
+
+```{r view_3, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+# kbl(head(synthetic_customers), caption = "SAMPLE OVERVIEW OF CUSTOMERS BY REGION (ECOBANK)") %>%
+#   kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+#                 full_width = FALSE)
+
+
+head(synthetic_customers) %>%
+  kbl() %>%
+  kable_paper() %>%
+  column_spec(2, color = "white",
+              background = spec_color(mtcars$drat[1:2],end = 0.7)) %>%
+  column_spec(5, color = "yellow",
+              background = spec_color(mtcars$drat[1:6], end = 0.7),
+              popover = paste("am:", mtcars$am[1:6])) %>%
+  row_spec(2, bold = T, color = "white", background = "red") %>%
+  row_spec(4, bold = T, color = "Darkblue")
+
+```
+
+### Transactions synthetic dataset
+
+
+```{r view_4, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+kbl(head(synthetic_transactions), caption = "SAMPLE OVERVIEW OF TRANSACTIONS (FCFA)") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+```
+
+
+
+This is a first step to generate realistic data because:   
+
+- ***Respect for relational integrity (Foreign Keys)***: The script first generates the Branches, then uses the existing Branch_ID values to create the Customers. The transactions then use only validated customers (Customer_ID).  
+- ***Strict geographic consistency***: A left_join ensures that a customer attached to a Kara branch lives and carries out their operations in the Kara region.  
+- ***Preservation of the source's quality level***: The script deliberately includes missing values (NA) for age or income so that your cleaning or Machine Learning algorithms face the same challenges as with your original files. 
+
+### Specifics Considerations to include in the data
+Let's include some more considerations
+- ***Togo's population is 10 million***.    
+- ***Density*** is 143 to 151 inhabitants per square kilometer.   
+A very young population, with more than 40% of people under 15 years old, therefore not necessarily having bank accounts.   
+- ***Urban population***: about 45% live in cities.   
+- ***Population growth***: the population is increasing at a steady rate of 2.3% per year, explained by declining infant mortality against still-high birth rates.   
+The median age is particularly low (around 19 years), making Togo one of the youngest countries in the world.   
+To integrate these new, real demographic specifications for Togo, we will use precise statistical distribution laws in the R script:     
+- ***Age structure (Gamma distribution)***: To respect a median age of 19 years and have more than 40% of the population under 15, the normal distribution (bell curve) is not suitable. We use a Gamma distribution, which allows modeling a very base-heavy age pyramid.  
+- ***Banking exclusion for under-15s***: The script filters the population to ensure that only adults and adolescents over 15 have an account with Ecobank, in accordance with your specification.  
+- ***Urban/Rural distribution (45% - 55%)**: The selection of cities and branches is weighted to reflect exactly this 45% urban population ratio.   
+- ***Demographic growth (2.3% per year)***: We apply this growth rate to the chronological creation of customer accounts over the years.   
+***Let's integrate all these considerations in the data.***
+
+
+```{r library_and_packages_donwload_v2, echo=TRUE,results='hide',error=FALSE, warning=FALSE, message=FALSE}
+
+# ==============================================================================
+# REFINED SCRIPT: SYNTHETIC DATA GENERATION - ECOBANK TOGO
+# Incorporating Togo's real demographic parameters & strict Urban/Rural split
+# ==============================================================================
+library(tidyverse)
+library(lubridate)
+
+set.seed(228) # Immutable random seed (Togo country code shortcut)
+
+# Adjustable volume parameters
+n_branches     <- 50
+n_customers    <- 5000
+n_transactions <- 15000
+
+# ==============================================================================
+# 1. DEMOGRAPHIC PARAMETERS & TOGOLESE GEOGRAPHY MAPPING
+# ==============================================================================
+togo_regions <- c("Maritime", "Plateaux", "Centrale", "Kara", "Savanes")
+
+# Strict mapping of Togolese cities by Region and Environment type
+togo_cities_mapping <- list(
+  "Maritime" = list(urban = c("Lomé", "Tsévié"), rural = c("Aného", "Tabligbo", "Kévé")),
+  "Plateaux" = list(urban = c("Kpalimé", "Atakpamé"), rural = c("Badou", "Notse", "Elavagnon")),
+  "Centrale" = list(urban = c("Sokodé"), rural = c("Blitta", "Tchamba", "Sotouboua")),
+  "Kara"     = list(urban = c("Kara"), rural = c("Bafilo", "Niamtougou", "Pagouda")),
+  "Savanes"  = list(urban = c("Dapaong"), rural = c("Mango", "Mandouri", "Tandjouaré"))
+)
+
+# Modeling Togo's Age Pyramid (Median age ~19 years) using a Gamma distribution.
+# Empirical validation constraint: Under-15s are excluded from holding bank accounts.
+raw_ages <- round(rgamma(n_customers * 3, shape = 2.2, rate = 0.1))
+togo_bank_ages <- raw_ages[raw_ages >= 15 & raw_ages <= 85][1:n_customers]
+
+# ==============================================================================
+# DATASET 1: CUSTOMERS (Enforcing Strict 45% Urban / 55% Rural Distribution)
+# ==============================================================================
+message("Generating customer accounts with 45% Urban / 55% Rural split...")
+
+years_pool     <- c(2024, 2025, 2026)
+growth_weights <- c(1.0, 1.023, 1.023^2) # Reflecting a 2.3% population growth rate
+
+synthetic_customers <- tibble(
+  Customer_ID   = 200000:(200000 + n_customers - 1),
+  Age           = togo_bank_ages,
+  Customer_Type = sample(c("Individual", "Business", "Employee"), size = n_customers, replace = TRUE, prob = c(0.65, 0.20, 0.15)),
+  Bank_Name     = "ECOBANK",
+  Creation_Year = sample(years_pool, size = n_customers, replace = TRUE, prob = growth_weights),
+  
+  # STRICT CUSTOMER CONSTRAINT: Enforcing the requested 45% Urban vs 55% Rural breakdown
+  Environment   = sample(c("Urban", "Rural"), size = n_customers, replace = TRUE, prob = c(0.45, 0.55)),
+  
+  # Realistic regional distribution (Maritime/Lomé dominates national economic activity)
+  Region        = sample(togo_regions, size = n_customers, replace = TRUE, prob = c(0.45, 0.20, 0.12, 0.13, 0.10))
+) %>%
+  rowwise() %>%
+  mutate(
+    # Assigning a city that dynamically matches both the customer's Region AND Environment
+    City = if(Environment == "Urban") sample(togo_cities_mapping[[Region]]$urban, 1)
+           else sample(togo_cities_mapping[[Region]]$rural, 1)
+  ) %>%
+  ungroup()
+
+# ==============================================================================
+# DATASET 2: BRANCHES (Generated to support the Customer Network)
+# ==============================================================================
+message("Generating Ecobank Togo branches...")
+
+# Branches are assigned financial profiles mapped directly to their environment
+# (Higher business volumes and revenue fields simulated for urban centers like Lomé)
+synthetic_branches <- tibble(
+  Branch_ID   = 1000:(1000 + n_branches - 1),
+  Region      = sample(togo_regions, size = n_branches, replace = TRUE, prob = c(0.45, 0.20, 0.12, 0.13, 0.10)),
+  Environment = sample(c("Urban", "Rural"), size = n_branches, replace = TRUE, prob = c(0.45, 0.55))
+) %>%
+  rowwise() %>%
+  mutate(
+    City = if(Environment == "Urban") sample(togo_cities_mapping[[Region]]$urban, 1)
+           else sample(togo_cities_mapping[[Region]]$rural, 1),
+    Firm_Revenue = if(Environment == "Urban") round(rnorm(1, mean = 75000000, sd = 15000000))
+                   else round(rnorm(1, mean = 30000000, sd = 8000000)),
+    Expenses     = round(Firm_Revenue * runif(1, 0.65, 0.90)),
+    Profit_Margin = round(((Firm_Revenue - Expenses) / Firm_Revenue) * 100, 2)
+  ) %>%
+  ungroup()
+
+# Extracting branches to seamlessly map home-branches to customers by environment match
+urban_branches <- synthetic_branches %>% filter(Environment == "Urban") %>% pull(Branch_ID)
+rural_branches <- synthetic_branches %>% filter(Environment == "Rural") %>% pull(Branch_ID)
+
+synthetic_customers <- synthetic_customers %>%
+  mutate(
+    Branch_ID = if_else(
+      Environment == "Urban",
+      sample(urban_branches, size = n(), replace = TRUE),
+      sample(rural_branches, size = n(), replace = TRUE)
+    )
+  )
+
+# Injecting field noise (Simulating real-world dirty/missing database records)
+synthetic_customers$Age[sample.int(n_customers, 40)]  <- NA
+synthetic_customers$Environment[sample.int(n_customers, 20)] <- NA
+
+# ==============================================================================
+# DATASET 3: TRANSACTIONS (High-Performance Vectorized Generation)
+# ==============================================================================
+message("Generating financial transactions in XOF (FCFA)...")
+
+# Authentic Ecobank Togo touchpoints (including domestic Mobile Money bridges like T-Money/Moov)
+channels <- c("Ecobank Mobile App", "USSD Code (*326#)", "In-Branch Counter", "ATM (Xpress Cash)", "Mobile Money Bridge")
+
+synthetic_transactions <- tibble(
+  Transaction_ID     = 300000:(300000 + n_transactions - 1),
+  Customer_ID        = sample(synthetic_customers$Customer_ID, size = n_transactions, replace = TRUE),
+  Account_Type       = sample(c("Savings", "Current", "Business"), size = n_transactions, replace = TRUE, prob = c(0.70, 0.20, 0.10)),
+  Channel            = sample(channels, size = n_transactions, replace = TRUE, prob = c(0.35, 0.30, 0.15, 0.10, 0.10))
+) %>%
+  left_join(synthetic_customers %>% select(Customer_ID, Creation_Year, Age), by = "Customer_ID") %>%
+  mutate(
+    # Vectorized execution for transaction timelines relative to the account creation date
+    Days_Offset      = sample(0:1095, size = n_transactions, replace = TRUE),
+    Base_Date        = as.Date(paste0(Creation_Year, "-01-01")),
+    Transaction_Date = pmin(Base_Date + Days_Offset, as.Date("2026-12-31"))
+  ) %>%
+  mutate(
+    # Age-based purchasing power scale multiplier (Vectorized via case_when)
+    Base_Multiplier = case_when(
+      is.na(Age) ~ 1.0,
+      Age < 25   ~ 0.6,
+      Age < 50   ~ 1.5,
+      TRUE       ~ 0.9
+    ),
+    # Financial volume distributions modeled in West African CFA franc (XOF)
+    Total_Balance      = round(exp(rnorm(n(), mean = 11.5, sd = 1)) * Base_Multiplier),
+    Transaction_Amount = round(pmin(exp(rnorm(n(), mean = 8.5, sd = 0.9)) * Base_Multiplier, Total_Balance * 0.4)),
+    Investment_Amount  = if_else(Account_Type == "Savings", round(Total_Balance * runif(n(), 0.1, 0.3)), 0),
+    Investment_Type    = if_else(Investment_Amount > 0, sample(c("Fixed Deposit", "Recurring Deposit"), n(), replace = TRUE), NA_character_)
+  ) %>%
+  # Dropping intermediate/technical helper columns used during calculation steps
+  select(-Creation_Year, -Age, -Days_Offset, -Base_Date, -Base_Multiplier)
+
+message("Data generation successfully completed!")
+
+# ==============================================================================
+# AUDIT & VALIDATION CHECKS
+# ==============================================================================
+print("CUSTOMER ENVIRONMENT DISTRIBUTION AUDIT:")
+print(table(synthetic_customers$Environment, useNA = "always"))
+
+
+```
+
+
+***do we have ratio-Urban/Rural distribution (45% - 55%) ?***
+
+```{r check_Urbain_Rural_1, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+library(data.table)
+cat("\nCheck ratio-Urban/Rural distribution (45% - 55%) :\n")
+kbl(as.data.table(table(synthetic_customers$Environment) / nrow(synthetic_customers) * 100), 
+    format = "html",
+    # caption = "Vérification de la cohérence Urbain/Rural (Cible Togo: 45% Urbain) :",
+    col.names = c("Environment", "Percentage (%)")) %>% # Vos colonnes renommées ici
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+```
+
+***the age distribution of ECOBANK Customers***
+
+```{r check_Urbain_Rural_3, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+cat("\nStatistiques descriptives sur l'âge des clients Ecobank Togo (Minimum attendu >= 15) :\n")
+print(summary(synthetic_customers$Age))
+
+```
+
+
+### Let's add some more realisms 
+
+Economic realism: The script now generates distinct rural and urban branches. Branches in Lomé (Urban) structurally generate more revenue and expenses than branches in small villages in the Savanes (Rural).
+Age → Purchasing power link: Transaction amounts are no longer purely random. They incorporate a multiplier coefficient based on age (Base_Multiplier). A 17-year-old will statistically have a lower balance and lower transaction amounts than a 42-year-old professional in full career activity.
+Compliance with the demographic filter: No transaction or customer will be under 15 in the Ecobank database, automatically excluding the segment of the population that does not legally have an independent account.
+
+To go further, Let's :  
+→ Introduce a male/female differentiation based on literacy or employment rates in Togo?
+Configure specific rules on investment types (for example, forcing Business accounts not to make Recurring Deposit type deposits)?
+
+
+To make this simulator even more robust and consistent with the reality of the banking market in Togo, we are going to introduce two major new sociodemographic dimensions:
+
+Gender disparity and financial inclusion: In Togo, the banking penetration rate varies by gender. We will incorporate a Gender variable (Male/Female) and adjust the probability of having a Business account or a higher transaction volume, reflecting access to credit and female entrepreneurship (very dynamic in Togo, particularly with the fabric trade / the "Nana Benz" of Lomé).
+Strict banking business rules (Ecobank):
+Accounts labeled Business will no longer make "general public" investments such as recurring deposits (Recurring Deposit), but will favor interest-bearing current accounts or cash management investments.
+Age will influence the type of account (young people aged 15 to 24 will mainly have Savings accounts for their studies or first jobs).
+
+Here is the final R script, fully optimized :
+
+
+
+
+```{r next1, echo=FALSE,results='hide',error=FALSE, warning=FALSE, message=FALSE}
+
+# ==============================================================================
+# SCRIPT FINAL OPTIMISÉ : SIMULATEUR DE DONNÉES SYNTHÉTIQUES - ECOBANK TOGO
+# Intégration du Genre, du Dynamisme Économique Local et des Règles Métiers
+# ==============================================================================
+
+library(tidyverse)
+library(lubridate)
+
+set.seed(228) # Code pays du Togo 🇹🇬
+
+# Configuration des volumes de données
+n_branches     <- 50
+n_customers    <- 5000
+n_transactions <- 15000
+
+# ==============================================================================
+# PARAMÈTRES ET STRUCTURES DE DONNÉES DU TOGO
+# ==============================================================================
+
+togo_regions <- c("Maritime", "Plateaux", "Centrale", "Kara", "Savanes")
+
+togo_cities_mapping <- list(
+  "Maritime" = list(urban = c("Lomé", "Tsévié"), rural = c("Aného", "Tabligbo", "Kévé")),
+  "Plateaux" = list(urban = c("Kpalimé", "Atakpamé"), rural = c("Badou", "Notse", "Elavagnon")),
+  "Centrale" = list(urban = c("Sokodé"), rural = c("Blitta", "Tchamba", "Sotouboua")),
+  "Kara"     = list(urban = c("Kara"), rural = c("Bafilo", "Niamtougou", "Pagouda")),
+  "Savanes"  = list(urban = c("Dapaong"), rural = c("Mango", "Mandouri", "Tandjouaré"))
+)
+
+# Pyramide des âges togolaise (Base large, âge médian bas)
+raw_ages <- round(rgamma(n_customers * 2, shape = 2.2, rate = 0.1))
+togo_bank_ages <- raw_ages[raw_ages >= 18 & raw_ages <= 85][1:n_customers]
+
+# ==============================================================================
+# DATASET 1: BRANCHES (Régionalisation et Performance Économique)
+# ==============================================================================
+print("Génération des agences Ecobank Togo...")
+
+synthetic_branches <- tibble(
+  Branch_ID = 1000:(1000 + n_branches - 1),
+  Region    = sample(togo_regions, size = n_branches, replace = TRUE, prob = c(0.45, 0.20, 0.12, 0.13, 0.10)),
+  Environment = sample(c("Urban", "Rural"), size = n_branches, replace = TRUE, prob = c(0.45, 0.55))
+) %>%
+  rowwise() %>%
+  mutate(
+    City = if(Environment == "Urban") sample(togo_cities_mapping[[Region]]$urban, 1)
+           else sample(togo_cities_mapping[[Region]]$rural, 1),
+
+    # Les agences urbaines (surtout Lomé/Maritime) ont un volume d'activité plus élevé
+    Firm_Revenue = if(Environment == "Urban") round(rnorm(1, mean = 85000000, sd = 12000000))
+                   else round(rnorm(1, mean = 35000000, sd = 6000000)),
+    Expenses     = round(Firm_Revenue * runif(1, 0.65, 0.88)),
+    Profit_Margin = round(((Firm_Revenue - Expenses) / Firm_Revenue) * 100, 2)
+  ) %>%
+  ungroup()
+
+# ==============================================================================
+# DATASET 2: CUSTOMERS (Genre, Croissance et Profils Métiers)
+# ==============================================================================
+print("Génération des profils clients (Genre et segmentation)...")
+
+years_pool <- c(2024, 2025, 2026)
+growth_weights <- c(1.0, 1.023, 1.023^2) # Croissance de 2.3% par an
+
+synthetic_customers <- tibble(
+  Customer_ID   = 200000:(200000 + n_customers - 1),
+  Age           = togo_bank_ages,
+  Gender        = sample(c("F", "M"), size = n_customers, replace = TRUE, prob = c(0.15, 0.85)),
+  Customer_Type = sample(c("Individual", "Business", "Employee"), size = n_customers, replace = TRUE, prob = c(0.60, 0.25, 0.15)),
+  Bank_Name     = "ECOBANK",
+  Branch_ID     = sample(synthetic_branches$Branch_ID, size = n_customers, replace = TRUE),
+  Creation_Year = sample(years_pool, size = n_customers, replace = TRUE, prob = growth_weights)
+) %>%
+  left_join(synthetic_branches %>% select(Branch_ID, City, Region, Environment), by = "Branch_ID") %>%
+  mutate(
+    # RÈGLE DE GENRE : Au Togo, l'entrepreneuriat féminin informel/formel (ex: secteur textile)
+    # est très fort, mais les comptes corporatifs de grandes entreprises restent majoritairement masculins.
+    Customer_Type = case_when(
+      Gender == "F" & Customer_Type == "Business" ~ sample(c("Business", "Individual"), 1, prob = c(0.8, 0.2)),
+      TRUE ~ Customer_Type
+    )
+  )
+
+# Injection de valeurs manquantes (NA) pour le réalisme de la base de données
+synthetic_customers$Age[sample.int(n_customers, 35)]    <- NA
+synthetic_customers$Gender[sample.int(n_customers, 15)] <- NA
+
+# ==============================================================================
+# DATASET 3: TRANSACTIONS (Règles Métiers et Placements en FCFA)
+# ==============================================================================
+print("Génération de l'historique des transactions financières...")
+
+synthetic_transactions <- tibble(
+  Transaction_ID     = 300000:(300000 + n_transactions - 1),
+  Customer_ID        = sample(synthetic_customers$Customer_ID, size = n_transactions, replace = TRUE)
+) %>%
+  left_join(synthetic_customers %>% select(Customer_ID, Creation_Year, Age, Gender, Customer_Type, Environment), by = "Customer_ID") %>%
+  rowwise() %>%
+  mutate(
+    # RÈGLE MÉTIER 1 : Détermination logique du type de compte bancaire
+    Account_Type = case_when(
+      Customer_Type == "Business" ~ "Business",
+      !is.na(Age) & Age < 25 ~ "Savings", # Les jeunes épargnent d'abord
+      TRUE ~ sample(c("Savings", "Current"), 1, prob = c(0.75, 0.25))
+    ),
+
+    # Chronologie : Pas de transaction avant l'ouverture du compte
+    Transaction_Date = sample(seq.Date(as.Date(paste0(Creation_Year, "-01-01")), as.Date("2026-12-31"), by="day"), 1),
+
+    # RÈGLE FINANCIÈRE : Le pouvoir d'achat dépend de l'âge, du milieu (Urbain/Rural) et du type d'activité
+    Milieu_Multiplier = if(!is.na(Environment) & Environment == "Urban") 1.4 else 0.7,
+    Age_Multiplier    = if(is.na(Age)) 1.0 else if(Age < 25) 0.5 else if(Age < 55) 1.6 else 0.8,
+    Type_Multiplier   = if(Customer_Type == "Business") 2.5 else 1.0,
+
+    Final_Multiplier  = Milieu_Multiplier * Age_Multiplier * Type_Multiplier,
+
+    Total_Balance      = round(exp(rnorm(1, mean = 11.8, sd = 0.9)) * Final_Multiplier),
+    Transaction_Amount = round(pmin(exp(rnorm(1, mean = 8.8, sd = 0.8)) * Final_Multiplier, Total_Balance * 0.45)),
+
+    # RÈGLE MÉTIER 2 : Structure des investissements
+    # Les comptes pro font du placement de trésorerie à terme (Fixed), pas de l'épargne bloquée récurrente
+    Investment_Amount  = if(Account_Type == "Business") round(Total_Balance * runif(1, 0.15, 0.4))
+                         else if(Account_Type == "Savings") round(Total_Balance * runif(1, 0.05, 0.2))
+                         else 0,
+
+    Investment_Type    = case_when(
+      Investment_Amount == 0 ~ NA_character_,
+      Account_Type == "Business" ~ "Fixed Deposit",
+      TRUE ~ sample(c("Fixed Deposit", "Recurring Deposit", "Mutual Fund"), 1, prob = c(0.4, 0.4, 0.2))
+    )
+  ) %>%
+  ungroup() %>%
+  # Nettoyage final des colonnes de calcul pour l'exportation
+  select(-Creation_Year, -Age, -Gender, -Customer_Type, -Environment, -Milieu_Multiplier, -Age_Multiplier, -Type_Multiplier, -Final_Multiplier)
+
+
+```
+
+#### Let's check whether everything sounds good
+
+
+***Age distribution ***
+
+```{r check_age_greater_18, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+cat("\nStatistiques descriptives sur l'âge des clients Ecobank Togo (Minimum attendu >= 15) :\n")
+print(summary(synthetic_customers$Age))
+
+```
+
+
+***Profit margin and income ***
+
+```{r check_Urbain_Rural_2, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+cat("\n--- AUDIT : FINANCES DES AGENCES PAR MILIEU (XOF / FCFA) ---\n")
+
+synthetic_branches_check<- as.data.table(synthetic_branches %>% 
+                      group_by(Environment) %>% 
+                      summarise(Revenu_Moyen = mean(Firm_Revenue), Marge_Moyenne =mean(Profit_Margin)))
+
+
+synthetic_branches_check<-synthetic_branches_check %>%
+  mutate(Marge_Moyenne = scales::comma(Marge_Moyenne, 
+                                 decimal.mark = ",", big.mark = ".", accuracy = 0.01),
+         Revenu_Moyen = scales::comma(Revenu_Moyen, 
+                                    decimal.mark = ",", big.mark = ".", accuracy = 1)) 
+
+
+cat("\n--- AUDIT : FINANCES DES AGENCES PAR MILIEU (XOF / FCFA) ---\n")
+kbl(synthetic_branches_check, 
+    format = "html",
+    col.names = c("Environment", "Revenu_Moyen ", "Marge_Moyenne")) %>% # Vos colonnes renommées ici
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+```
+
+***Investment Type***
+
+```{r check_AUDIT_Rural_2, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+cat("\n--- AUDIT : TYPES DE PLACEMENT SELON LE COMPTE (RÈGLES MÉTIERS) ---\n")
+print(table(synthetic_transactions$Account_Type, 
+            synthetic_transactions$Investment_Type,
+            useNA = "ifany"))
+
+```
+
+
+
+The structures of the three files are now faithfully reproduced and calibrated for the Togolese ecosystem.    
+This script creates three CSV files:  
+→ ***Ecobank_Togo_Branches.csv***,   
+→***Ecobank_Togo_Customers.csv***,   
+→***Ecobank_Togo_Transactions.csv***     
+and generates two analytical charts:  
+→***the age pyramid of banked customers*** and   
+→***the breakdown of financial volumes by region***.
+
+### Three generate synthetic data Ecobank_Togo_Branches,Ecobank_Togo_Customers and Ecobank_Togo_Transactions
+
+```{r Load_the_data_timestamps_status_change_order, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+# ==============================================================================
+# SCRIPT COMPLET : GÉNÉRATION, EXPORTATION ET VISUALISATION (ECOBANK TOGO)
+# ==============================================================================
+
+# 1. Chargement des packages requis
+if (!require("tidyverse")) install.packages("tidyverse")
+if (!require("scales")) install.packages("scales")
+
+library(tidyverse)
+library(lubridate)
+library(scales)
+
+set.seed(228) # Code pays du Togo 🇹🇬
+
+# Configuration des volumes de données
+n_branches     <- 50
+n_customers    <- 5000
+n_transactions <- 15000
+
+# ==============================================================================
+# STRUCTURES DE DONNÉES ET SIMULATION (COHÉRENCE TOGO)
+# ==============================================================================
+togo_regions <- c("Maritime", "Plateaux", "Centrale", "Kara", "Savanes")
+togo_cities_mapping <- list(
+  "Maritime" = list(urban = c("Lomé", "Tsévié"), rural = c("Aného", "Tabligbo", "Kévé")),
+  "Plateaux" = list(urban = c("Kpalimé", "Atakpamé"), rural = c("Badou", "Notse", "Elavagnon")),
+  "Centrale" = list(urban = c("Sokodé"), rural = c("Blitta", "Tchamba", "Sotouboua")),
+  "Kara"     = list(urban = c("Kara"), rural = c("Bafilo", "Niamtougou", "Pagouda")),
+  "Savanes"  = list(urban = c("Dapaong"), rural = c("Mango", "Mandouri", "Tandjouaré"))
+)
+
+# Pyramide des âges (Loi Gamma) filtrée pour Ecobank (>= 15 ans)
+raw_ages <- round(rgamma(n_customers * 2, shape = 2.2, rate = 0.1))
+togo_bank_ages <- raw_ages[raw_ages >= 15 & raw_ages <= 85][1:n_customers]
+
+# Dataset 1: Agences
+synthetic_branches <- tibble(
+  Branch_ID = 1000:(1000 + n_branches - 1),
+  Region    = sample(togo_regions, size = n_branches, replace = TRUE, prob = c(0.45, 0.20, 0.12, 0.13, 0.10)),
+  Environment = sample(c("Urban", "Rural"), size = n_branches, replace = TRUE, prob = c(0.45, 0.55))
+) %>%
+  rowwise() %>%
+  mutate(
+    City = if(Environment == "Urban") sample(togo_cities_mapping[[Region]]$urban, 1) else sample(togo_cities_mapping[[Region]]$rural, 1),
+    Firm_Revenue = if(Environment == "Urban") round(rnorm(1, mean = 85000000, sd = 12000000)) else round(rnorm(1, mean = 35000000, sd = 6000000)),
+    Expenses     = round(Firm_Revenue * runif(1, 0.65, 0.88)),
+    Profit_Margin = round(((Firm_Revenue - Expenses) / Firm_Revenue) * 100, 2)
+  ) %>% ungroup()
+
+# Dataset 2: Clients
+synthetic_customers <- tibble(
+  Customer_ID   = 200000:(200000 + n_customers - 1),
+  Age           = togo_bank_ages,
+  Gender        = sample(c("F", "M"), size = n_customers, replace = TRUE, prob = c(0.51, 0.49)),
+  Customer_Type = sample(c("Individual", "Business", "Employee"), size = n_customers, replace = TRUE, prob = c(0.60, 0.25, 0.15)),
+  Bank_Name     = "ECOBANK",
+  Branch_ID     = sample(synthetic_branches$Branch_ID, size = n_customers, replace = TRUE),
+  Creation_Year = sample(c(2024, 2025, 2026), size = n_customers, replace = TRUE, prob = c(1.0, 1.023, 1.023^2))
+) %>%
+  left_join(synthetic_branches %>% select(Branch_ID, City, Region, Environment), by = "Branch_ID") %>%
+  mutate(Customer_Type = if_else(Gender == "F" & Customer_Type == "Business", sample(c("Business", "Individual"), 1, prob = c(0.8, 0.2)), Customer_Type))
+
+synthetic_customers$Age[sample.int(n_customers, 35)]    <- NA
+synthetic_customers$Gender[sample.int(n_customers, 15)] <- NA
+
+# Dataset 3: Transactions
+synthetic_transactions <- tibble(
+  Transaction_ID     = 300000:(300000 + n_transactions - 1),
+  Customer_ID        = sample(synthetic_customers$Customer_ID, size = n_transactions, replace = TRUE)
+) %>%
+  left_join(synthetic_customers %>% select(Customer_ID, Creation_Year, Age, Gender, Customer_Type, Environment), by = "Customer_ID") %>%
+  rowwise() %>%
+  mutate(
+    Account_Type = case_when(Customer_Type == "Business" ~ "Business", !is.na(Age) & Age < 25 ~ "Savings", TRUE ~ sample(c("Savings", "Current"), 1, prob = c(0.75, 0.25))),
+    Transaction_Date = sample(seq.Date(as.Date(paste0(Creation_Year, "-01-01")), as.Date("2026-12-31"), by="day"), 1),
+    Milieu_Multiplier = if(!is.na(Environment) & Environment == "Urban") 1.4 else 0.7,
+    Age_Multiplier    = if(is.na(Age)) 1.0 else if(Age < 25) 0.5 else if(Age < 55) 1.6 else 0.8,
+    Type_Multiplier   = if(Customer_Type == "Business") 2.5 else 1.0,
+    Final_Multiplier  = Milieu_Multiplier * Age_Multiplier * Type_Multiplier,
+    Total_Balance      = round(exp(rnorm(1, mean = 11.8, sd = 0.9)) * Final_Multiplier),
+    Transaction_Amount = round(pmin(exp(rnorm(1, mean = 8.8, sd = 0.8)) * Final_Multiplier, Total_Balance * 0.45)),
+    Investment_Amount  = if(Account_Type == "Business") round(Total_Balance * runif(1, 0.15, 0.4)) else if(Account_Type == "Savings") round(Total_Balance * runif(1, 0.05, 0.2)) else 0,
+    Investment_Type    = case_when(Investment_Amount == 0 ~ NA_character_, Account_Type == "Business" ~ "Fixed Deposit", TRUE ~ sample(c("Fixed Deposit", "Recurring Deposit", "Mutual Fund"), 1, prob = c(0.4, 0.4, 0.2)))
+  ) %>% ungroup()
+
+# ==============================================================================
+# EXPORTATION DES FICHIERS CSV
+# ==============================================================================
+print("Exportation des fichiers CSV en cours...")
+write.csv(synthetic_branches, "Data_Out/Ecobank_Togo_Branches.csv", row.names = FALSE)
+write.csv(synthetic_customers, "Data_Out/Ecobank_Togo_Customers.csv", row.names = FALSE)
+
+# Préparation du fichier final des transactions (suppression des variables démographiques de calcul)
+final_transactions <- synthetic_transactions %>%
+  select(Transaction_ID, Customer_ID, Account_Type, Total_Balance, Transaction_Amount, Investment_Amount, Investment_Type, Transaction_Date)
+write.csv(final_transactions, "Data_Out/Ecobank_Togo_Transactions.csv", row.names = FALSE)
+print("Fichiers CSV exportés avec succès ! Enregistrés dans votre répertoire de travail.")
+
+
+
+```
+
+***Here are some quick distributions***
+
+The age distribution by gender
+
+```{r descriptifs_1_0, echo=FALSE,error=FALSE, warning=FALSE, message=FALSE}
+
+# ==============================================================================
+# ANALYSIS AND VISUALIZATION OF THE SYNTHETIC DATA
+# ==============================================================================
+
+# Chart 1: Age pyramid of the banked population (Ecobank Togo)
+# Shows the impact of excluding under-15s and the young profile
+
+
+library(dplyr)
+library(ggplot2)
+library(scales) # Indispensable pour la fonction label_number()
+
+
+options(bitmapType = "cairo")
+
+# Troubleshooting tip: if the graphics device is stuck,
+# run the command 'graphics.off()' directly in your RStudio console.
+
+# ==============================================================================
+# 1. ANALYSIS AND VISUALIZATION OF THE SYNTHETIC DATA
+# ==============================================================================
+
+# Chart 1: Age pyramid of the banked population (Ecobank Togo)
+# Shows the impact of excluding under-15s and the young profile
+
+ggplot(synthetic_customers %>% filter(!is.na(Age), !is.na(Gender)), aes(x = Age, fill = Gender)) +
+  geom_histogram(
+    data = filter(synthetic_customers, Gender == "M", !is.na(Age)),
+    aes(y = after_stat(count) * -1),
+    binwidth = 2,
+    color = "white",
+    alpha = 0.8
+  ) +
+  geom_histogram(
+    data = filter(synthetic_customers, Gender == "F", !is.na(Age)),
+    aes(y = after_stat(count)),
+    binwidth = 2,
+    color = "white",
+    alpha = 0.8
+  ) +
+  coord_flip() +
+  scale_y_continuous(labels = abs) +
+  scale_fill_manual(values = c("F" = "#D11141", "M" = "#00B159"), labels = c("Femmes", "Hommes")) +
+  labs(
+    title = "Pyramide des Âges des Clients Ecobank Togo (Synthétique)",
+    subtitle = "Seuils démographiques appliqués : Âge d'éligibilité bancaire >= 18 ans",
+    x = "Tranches d'âge",
+    y = "Nombre de clients",
+    fill = "Genre"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold", size = 14))
+
+```
+
+
+
+Type of account distribution
+
+```{r descriptifs_1_1, echo=FALSE,error=FALSE, warning=FALSE, message=FALSE}
+
+# Graphique 2 : Volume des transactions par Région du Togo et par Type de Compte
+# Permet de vérifier graphiquement que Lomé (Maritime) concentre la majorité des flux en FCFA
+
+analysis_data <- synthetic_transactions %>%
+  left_join(synthetic_customers %>% select(Customer_ID, Region), by = "Customer_ID") %>%
+  filter(!is.na(Region)) %>%
+  group_by(Region, Account_Type) %>%
+  summarise(Total_Volume = sum(Transaction_Amount, na.rm = TRUE), .groups = 'drop')
+
+ggplot(analysis_data, aes(x = reorder(Region, -Total_Volume), y = Total_Volume, fill = Account_Type)) +
+  geom_bar(stat = "identity", position = "stack", width = 0.7) +
+  scale_y_continuous(labels = label_number(suffix = " F", big.mark = " ")) +
+  scale_fill_viridis_d(option = "plasma", name = "Type de compte") +
+  labs(
+    title = "Volume Total des Transactions par Région au Togo",
+    subtitle = "Analyse des flux financiers simulés en Francs CFA (XOF)",
+    x = "Régions Économiques",
+    y = "Volume cumulé des transactions (FCFA)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+```
+
+***Interpretation of the deliverables:***
+
+Chart 1 (Pyramid): You will see an asymmetric curve that starts abruptly at age 18, peaks around ages 22-26, then declines rapidly toward older ages. This is the exact reflection of the youthfulness of the bankable working population in Togo.  
+
+Chart 2 (Regions): The Maritime region (Lomé) will visually dwarf the others in terms of transaction volume, which validates the implementation of the country's urban and macroeconomic concentration rule (45% urban population and strong concentration of capital in the capital).  
+
+### Final script
+
+Here is the final R script, enriched with the generation of real account numbers in the Togolese banking format (IBAN/RIB format), as well as a dashboard of key performance indicators (KPIs) to analyze the simulation.
+
+🏦 Togo banking format specifications (Ecobank).  
+For Togo, the account number (RIB) follows a strict 24-character structure:  
+- Country code: TG (2 letters)  
+- Bank code (Ecobank Togo): TG054 (5 characters)  
+- Branch code (Agency): 5 digits based on Branch_ID  
+- Account number: 11 unique digits  
+- RIB check key: 2 control digits  
+
+
+```{r before_PCA_0, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+# ==============================================================================
+# SCRIPT PREMIUM : FORMAT ECOBANK TOGO (RIB) & TABLEAU DE BORD KPI
+# ==============================================================================
+
+library(tidyverse)
+library(lubridate)
+library(scales)
+
+
+set.seed(228) # Code pays du Togo 🇹🇬
+
+# Configuration des volumes de données
+n_branches     <- 50
+n_customers    <- 5000
+n_transactions <- 15000
+
+# ==============================================================================
+# STRUCTURES DE DONNÉES ET SIMULATION DEMOGRAPHIQUE
+# ==============================================================================
+togo_regions <- c("Maritime", "Plateaux", "Centrale", "Kara", "Savanes")
+togo_cities_mapping <- list(
+  "Maritime" = list(urban = c("Lomé", "Tsévié"), rural = c("Aného", "Tabligbo", "Kévé")),
+  "Plateaux" = list(urban = c("Kpalimé", "Atakpamé"), rural = c("Badou", "Notse", "Elavagnon")),
+  "Centrale" = list(urban = c("Sokodé"), rural = c("Blitta", "Tchamba", "Sotouboua")),
+  "Kara"     = list(urban = c("Kara"), rural = c("Bafilo", "Niamtougou", "Pagouda")),
+  "Savanes"  = list(urban = c("Dapaong"), rural = c("Mango", "Mandouri", "Tandjouaré"))
+)
+
+raw_ages <- round(rgamma(n_customers * 2, shape = 2.2, rate = 0.1))
+togo_bank_ages <- raw_ages[raw_ages >= 15 & raw_ages <= 85][1:n_customers]
+
+# Dataset 1: Agences
+synthetic_branches <- tibble(
+  Branch_ID = 1000:(1000 + n_branches - 1),
+  Region    = sample(togo_regions, size = n_branches, replace = TRUE, prob = c(0.45, 0.20, 0.12, 0.13, 0.10)),
+  Environment = sample(c("Urban", "Rural"), size = n_branches, replace = TRUE, prob = c(0.45, 0.55))
+) %>%
+  rowwise() %>%
+  mutate(
+    City = if(Environment == "Urban") sample(togo_cities_mapping[[Region]]$urban, 1) else sample(togo_cities_mapping[[Region]]$rural, 1),
+    Firm_Revenue = if(Environment == "Urban") round(rnorm(1, mean = 85000000, sd = 12000000)) else round(rnorm(1, mean = 35000000, sd = 6000000)),
+    Expenses     = round(Firm_Revenue * runif(1, 0.65, 0.88)),
+    Profit_Margin = round(((Firm_Revenue - Expenses) / Firm_Revenue) * 100, 2)
+  ) %>% ungroup()
+
+# Dataset 2: Clients avec Génération de vifs numéros de compte (RIB Togo)
+print("Génération des clients et des structures de comptes bancaires...")
+synthetic_customers <- tibble(
+  Customer_ID   = 200000:(200000 + n_customers - 1),
+  Age           = togo_bank_ages,
+  Gender        = sample(c("F", "M"), size = n_customers, replace = TRUE, prob = c(0.51, 0.49)),
+  Customer_Type = sample(c("Individual", "Business", "Employee"), size = n_customers, replace = TRUE, prob = c(0.60, 0.25, 0.15)),
+  Bank_Name     = "ECOBANK",
+  Branch_ID     = sample(synthetic_branches$Branch_ID, size = n_customers, replace = TRUE),
+  Creation_Year = sample(c(2024, 2025, 2026), size = n_customers, replace = TRUE, prob = c(1.0, 1.023, 1.023^2))
+) %>%
+  left_join(synthetic_branches %>% select(Branch_ID, City, Region, Environment), by = "Branch_ID") %>%
+  mutate(
+    Customer_Type = if_else(Gender == "F" & Customer_Type == "Business", sample(c("Business", "Individual"), 1, prob = c(0.8, 0.2)), Customer_Type),
+
+    # FORMAT BANCAIRE : Construction d'un RIB réaliste pour Ecobank Togo (TG + 22 chiffres)
+    Code_Pays    = "TG",
+    Code_Banque  = "054",
+    Code_Guichet = sprintf("%05d", Branch_ID),
+    Num_Compte   = sprintf("%011d", Customer_ID),
+    Cle_RIB      = sprintf("%02d", (Customer_ID %% 97)),
+
+    Ecobank_RIB_Account = paste0(Code_Pays, Code_Banque, Code_Guichet, Num_Compte, Cle_RIB)
+  ) %>%
+  select(-Code_Pays, -Code_Banque, -Code_Guichet, -Num_Compte, -Cle_RIB)
+
+# Dataset 3: Transactions
+print("Génération de l'historique des transactions financières...")
+synthetic_transactions <- tibble(
+  Transaction_ID     = 300000:(300000 + n_transactions - 1),
+  Customer_ID        = sample(synthetic_customers$Customer_ID, size = n_transactions, replace = TRUE)
+) %>%
+  left_join(synthetic_customers %>% select(Customer_ID, Creation_Year, Age, Gender, Customer_Type, Environment, Ecobank_RIB_Account, Region), by = "Customer_ID") %>%
+  rowwise() %>%
+  mutate(
+    Account_Type = case_when(Customer_Type == "Business" ~ "Business", !is.na(Age) & Age < 25 ~ "Savings", TRUE ~ sample(c("Savings", "Current"), 1, prob = c(0.75, 0.25))),
+    Transaction_Date = sample(seq.Date(as.Date(paste0(Creation_Year, "-01-01")), as.Date("2026-12-31"), by="day"), 1),
+    Milieu_Multiplier = if(!is.na(Environment) & Environment == "Urban") 1.4 else 0.7,
+    Age_Multiplier    = if(is.na(Age)) 1.0 else if(Age < 25) 0.5 else if(Age < 55) 1.6 else 0.8,
+    Type_Multiplier   = if(Customer_Type == "Business") 2.5 else 1.0,
+    Final_Multiplier  = Milieu_Multiplier * Age_Multiplier * Type_Multiplier,
+    Total_Balance      = round(exp(rnorm(1, mean = 11.8, sd = 0.9)) * Final_Multiplier),
+    Transaction_Amount = round(pmin(exp(rnorm(1, mean = 8.8, sd = 0.8)) * Final_Multiplier, Total_Balance * 0.45)),
+    Investment_Amount  = if(Account_Type == "Business") round(Total_Balance * runif(1, 0.15, 0.4)) else if(Account_Type == "Savings") round(Total_Balance * runif(1, 0.05, 0.2)) else 0,
+    Investment_Type    = case_when(Investment_Amount == 0 ~ NA_character_, Account_Type == "Business" ~ "Fixed Deposit", TRUE ~ sample(c("Fixed Deposit", "Recurring Deposit", "Mutual Fund"), 1, prob = c(0.4, 0.4, 0.2)))
+  ) %>% ungroup()
+
+
+# ==============================================================================
+# 4. TABLEAU DE BORD KPI (CALCULS ANALYTIQUES EFFECTUÉS AVANT NETTOYAGE EXPORT)
+# ==============================================================================
+cat("\n========================================================\n")
+cat("       TABLEAU DE BORD KPI : ECOBANK TOGO SIMULATION      ")
+cat("\n========================================================\n")
+
+# KPI 1 : Panier moyen et volume transactionnel
+kpi_global <- synthetic_transactions %>%
+  summarise(
+    Panier_Moyen_FCFA = round(mean(Transaction_Amount)),
+    Solde_Moyen_FCFA  = round(mean(Total_Balance)),
+    Flux_Total_Simule = sum(Transaction_Amount)
+  )
+
+cat(paste0("• Panier Moyen par transaction : ", format(kpi_global$Panier_Moyen_FCFA, big.mark=" "), " F CFA\n"))
+cat(paste0("• Solde Moyen des comptes      : ", format(kpi_global$Solde_Moyen_FCFA, big.mark=" "), " F CFA\n"))
+cat(paste0("• Volume Total des flux simulés: ", format(kpi_global$Flux_Total_Simule, big.mark=" "), " F CFA\n"))
+
+# KPI 2 : Taux de pénétration de l'épargne par région
+kpi_region <- synthetic_transactions %>%
+  group_by(Region) %>%
+  summarise(
+    Taux_Epargne = round((sum(Account_Type == "Savings") / n()) * 100, 1),
+    Volume_Region = sum(Transaction_Amount)
+  ) %>%
+  arrange(desc(Volume_Region))
+
+cat("\n--- PERFORMANCE ET TAUX D'ÉPARGNE PAR RÉGION ---\n")
+print(as.data.frame(kpi_region))
+
+# KPI 3 : Inclusion financière par Genre (Panier moyen H vs F)
+kpi_genre <- synthetic_transactions %>%
+  filter(!is.na(Gender)) %>%
+  group_by(Gender) %>%
+  summarise(
+    Transactions_Count = n(),
+    Panier_Moyen = round(mean(Transaction_Amount)),
+    Encours_Moyen = round(mean(Total_Balance))
+  )
+
+cat("\n--- PROFILE D'INCLUSION FINANCIÈRE PAR GENRE ---\n")
+print(as.data.frame(kpi_genre))
+
+
+# ==============================================================================
+# 5. NETTOYAGE ET EXPORTATION DES CSV PROPRES (EN FIN DE FLUX)
+# ==============================================================================
+print("Exportation des fichiers CSV propres...")
+
+write.csv(synthetic_branches, "Data_Out/Ecobank_Togo_Branches.csv", row.names = FALSE)
+write.csv(synthetic_customers, "Data_Out/Ecobank_Togo_Customers.csv", row.names = FALSE)
+
+# Nettoyage ciblé de la table des transactions pour l'export final
+final_transactions_export <- synthetic_transactions %>%
+  select(Transaction_ID, Customer_ID, Account_Type, Total_Balance, Transaction_Amount, Investment_Amount, Investment_Type, Transaction_Date)
+
+write.csv(final_transactions_export, "Data_Out/Ecobank_Togo_Transactions.csv", row.names = FALSE)
+print("Fichiers sauvegardés avec succès.")
+
+
+```
+
+What this production-level deliverable contains:  
+→ ***Realistic UEMOA RIB encoding***: the Ecobank_RIB_Account column in the customer file generates accounts like TG054010040000020042415. This structure lets you directly test banking database pipelines, validation regexes, or fraud detection scripts.     
+→ ***Automated KPI reports***: At the end of execution, the R console displays a complete analytical summary. You can directly verify that the savings rate remains balanced, and observe the activity of urban professional segments.      
+
+Let's Generate a complementary script to simulate banking fraud (e.g., suspicious nighttime transactions, amount anomalies) and Add a credit / micro-credit table to match Ecobank's financing model in Togo: we are going to inject two advanced analytical components for Ecobank Togo:  
+→ ***A micro-credit module (local financing)***:  we create a credit-granting table. The amounts and eligibility depend on gender (priority to female entrepreneurship), setting (agricultural in rural areas vs. commercial in urban areas), and age.   
+→ ***A banking fraud simulation module***: To allow you to test detection algorithms (Machine Learning), we artificially inject targeted fraudulent behaviors (suspicious withdrawals at late hours between 1am and 4am, abnormally high amounts relative to the usual balance, or dormant accounts that suddenly become active). 
+
+```{r before_PCA_1_1, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+# ==============================================================================
+# SCRIPT DE PRODUCTION BANCAIRE : ECOBANK TOGO
+# Intégration des Micro-Crédits, Simulation de Fraudes et Rapports de Performance
+# ==============================================================================
+
+if (!require("tidyverse")) install.packages("tidyverse")
+library(tidyverse)
+library(lubridate)
+library(scales)
+
+set.seed(228) # Graine Togo
+
+# Configuration des volumes de données
+n_branches     <- 50
+n_customers    <- 5000
+n_transactions <- 15000
+
+# ==============================================================================
+# 1. SIMULATION DES STRUCTURES GÉOGRAPHIQUES ET DÉMOGRAPHIQUES
+# ==============================================================================
+togo_regions <- c("Maritime", "Plateaux", "Centrale", "Kara", "Savanes")
+togo_cities_mapping <- list(
+  "Maritime" = list(urban = c("Lomé", "Tsévié"), rural = c("Aného", "Tabligbo", "Kévé")),
+  "Plateaux" = list(urban = c("Kpalimé", "Atakpamé"), rural = c("Badou", "Notse", "Elavagnon")),
+  "Centrale" = list(urban = c("Sokodé"), rural = c("Blitta", "Tchamba", "Sotouboua")),
+  "Kara"     = list(urban = c("Kara"), rural = c("Bafilo", "Niamtougou", "Pagouda")),
+  "Savanes"  = list(urban = c("Dapaong"), rural = c("Mango", "Mandouri", "Tandjouaré"))
+)
+
+raw_ages <- round(rgamma(n_customers * 2, shape = 2.2, rate = 0.1))
+togo_bank_ages <- raw_ages[raw_ages >= 15 & raw_ages <= 85][1:n_customers]
+
+# DATASET 1: Agences Ecobank Togo
+synthetic_branches <- tibble(
+  Branch_ID = 1000:(1000 + n_branches - 1),
+  Region    = sample(togo_regions, size = n_branches, replace = TRUE, prob = c(0.45, 0.20, 0.12, 0.13, 0.10)),
+  Environment = sample(c("Urban", "Rural"), size = n_branches, replace = TRUE, prob = c(0.45, 0.55))
+) %>%
+  rowwise() %>%
+  mutate(
+    City = if(Environment == "Urban") sample(togo_cities_mapping[[Region]]$urban, 1) else sample(togo_cities_mapping[[Region]]$rural, 1),
+    Firm_Revenue = if(Environment == "Urban") round(rnorm(1, mean = 85000000, sd = 12000000)) else round(rnorm(1, mean = 35000000, sd = 6000000)),
+    Expenses     = round(Firm_Revenue * runif(1, 0.65, 0.88)),
+    Profit_Margin = round(((Firm_Revenue - Expenses) / Firm_Revenue) * 100, 2)
+  ) %>% ungroup()
+
+# DATASET 2: Clients avec Numéros de Compte Officiels (RIB UEMOA/Togo)
+synthetic_customers <- tibble(
+  Customer_ID   = 200000:(200000 + n_customers - 1),
+  Age           = togo_bank_ages,
+  Gender        = sample(c("F", "M"), size = n_customers, replace = TRUE, prob = c(0.51, 0.49)),
+  Customer_Type = sample(c("Individual", "Business", "Employee"), size = n_customers, replace = TRUE, prob = c(0.60, 0.25, 0.15)),
+  Bank_Name     = "ECOBANK",
+  Branch_ID     = sample(synthetic_branches$Branch_ID, size = n_customers, replace = TRUE),
+  Creation_Year = sample(c(2024, 2025, 2026), size = n_customers, replace = TRUE, prob = c(1.0, 1.023, 1.023^2))
+) %>%
+  left_join(synthetic_branches %>% select(Branch_ID, City, Region, Environment), by = "Branch_ID") %>%
+  mutate(
+    Customer_Type = if_else(Gender == "F" & Customer_Type == "Business", sample(c("Business", "Individual"), 1, prob = c(0.8, 0.2)), Customer_Type),
+
+    # Génération du format officiel de compte (RIB Togo : TG + 22 caractères)
+    Ecobank_RIB_Account = paste0("TG054", sprintf("%05d", Branch_ID), sprintf("%011d", Customer_ID), sprintf("%02d", (Customer_ID %% 97)))
+  )
+
+# ==============================================================================
+# DATASET 3: MODULE DE MICRO-CRÉDITS (Financements et Projets de Développement)
+# ==============================================================================
+print("Simulation du portefeuille de micro-crédits...")
+
+synthetic_credits <- synthetic_customers %>%
+  filter(!is.na(Age)) %>%
+  # Probabilité d'accès au crédit ajustée (forte chez les femmes entrepreneures et PME)
+  mutate(Credit_Prob = case_when(
+    Customer_Type == "Business" ~ 0.45,
+    Gender == "F" & Environment == "Urban" ~ 0.35, # Profil commerçantes de Lomé
+    Environment == "Rural" & Age > 25 ~ 0.20,      # Profil petits exploitants agricoles
+    TRUE ~ 0.08
+  )) %>%
+  rowwise() %>%
+  filter(runif(1) < Credit_Prob) %>%
+  mutate(
+    Credit_ID = 400000 + row_number(),
+    Sector    = case_when(
+      Customer_Type == "Business" ~ sample(c("Commerce", "Services", "Logistique"), 1),
+      Environment == "Rural" ~ "Agriculture/Élevage",
+      TRUE ~ sample(c("Artisanat", "Petit Commerce", "Consommation"), 1)
+    ),
+    # Montants en FCFA cohérents avec le tissu microéconomique local
+    Credit_Amount = case_when(
+      Sector == "Commerce" ~ round(runif(1, 5000000, 15000000)),
+      Sector == "Agriculture/Élevage" ~ round(runif(1, 300000, 2000000)),
+      TRUE ~ round(runif(1, 500000, 3500000))
+    ),
+    Interest_Rate = if_else(Sector == "Agriculture/Élevage", runif(1, 6.5, 9.5), runif(1, 10.0, 14.5)) %>% round(2),
+    Credit_Status = sample(c("Actif", "Remboursé", "Défaut"), 1, prob = c(0.82, 0.13, 0.05))
+  ) %>%
+  ungroup() %>%
+  select(Credit_ID, Customer_ID, Ecobank_RIB_Account, Sector, Credit_Amount, Interest_Rate, Credit_Status)
+
+# ==============================================================================
+# DATASET 4: TRANSACTIONS & MODULE DE SIMULATION DE FRAUDES BANCAIRES
+# ==============================================================================
+print("Simulation des transactions et injection de patterns de fraude...")
+
+synthetic_transactions <- tibble(
+  Transaction_ID     = 300000:(300000 + n_transactions - 1),
+  Customer_ID        = sample(synthetic_customers$Customer_ID, size = n_transactions, replace = TRUE)
+) %>%
+  left_join(synthetic_customers %>% select(Customer_ID, Creation_Year, Age, Gender, Customer_Type, Environment, Ecobank_RIB_Account), by = "Customer_ID") %>%
+  rowwise() %>%
+  mutate(
+    Account_Type = case_when(Customer_Type == "Business" ~ "Business", !is.na(Age) & Age < 25 ~ "Savings", TRUE ~ sample(c("Savings", "Current"), 1, prob = c(0.75, 0.25))),
+
+    # Génération d'une heure de transaction réaliste
+    Transaction_Hour = sample(0:23, 1, prob = c(rep(0.01, 6), rep(0.08, 12), rep(0.03, 6))),
+    Transaction_Date = sample(seq.Date(as.Date(paste0(Creation_Year, "-01-01")), as.Date("2026-12-31"), by="day"), 1),
+
+    Milieu_Multiplier = if(!is.na(Environment) & Environment == "Urban") 1.4 else 0.7,
+    Age_Multiplier    = if(is.na(Age)) 1.0 else if(Age < 25) 0.5 else if(Age < 55) 1.6 else 0.8,
+    Type_Multiplier   = if(Customer_Type == "Business") 2.5 else 1.0,
+    Final_Multiplier  = Milieu_Multiplier * Age_Multiplier * Type_Multiplier,
+
+    Total_Balance      = round(exp(rnorm(1, mean = 11.8, sd = 0.9)) * Final_Multiplier),
+    Transaction_Amount = round(pmin(exp(rnorm(1, mean = 8.8, sd = 0.8)) * Final_Multiplier, Total_Balance * 0.45)),
+
+    Investment_Amount  = if(Account_Type == "Business") round(Total_Balance * runif(1, 0.15, 0.4)) else if(Account_Type == "Savings") round(Total_Balance * runif(1, 0.05, 0.2)) else 0,
+    Investment_Type    = case_when(Investment_Amount == 0 ~ NA_character_, Account_Type == "Business" ~ "Fixed Deposit", TRUE ~ sample(c("Fixed Deposit", "Recurring Deposit", "Mutual Fund"), 1, prob = c(0.4, 0.4, 0.2))),
+
+    # Étiquetage par défaut de la transaction
+    Is_Fraud = 0
+  ) %>%
+  ungroup()
+
+# INJECTION DE VALEURS ABERRANTES : Simulation de 1.5% de transactions frauduleuses
+print("Injection des patterns de fraude...")
+n_frauds <- round(n_transactions * 0.015)
+fraud_indices <- sample(1:n_transactions, n_frauds)
+
+synthetic_transactions[fraud_indices, ] <- synthetic_transactions[fraud_indices, ] %>%
+  mutate(
+    Is_Fraud = 1,
+    # Pattern de fraude 1 : Transactions de nuit (entre 1h et 4h du matin)
+    Transaction_Hour = sample(1:4, n(), replace = TRUE),
+    # Pattern de fraude 2 : Montant anormalement élevé vidant le compte (90% à 99% du solde)
+    Transaction_Amount = round(Total_Balance * runif(n(), 0.90, 0.99))
+  )
+
+# Concatenation finale de la date et de l'heure
+synthetic_transactions <- synthetic_transactions %>%
+  mutate(Transaction_Timestamp = as.POSIXct(paste(Transaction_Date, sprintf("%02d:00:00", Transaction_Hour)), format="%Y-%m-%d %H:%M:%S"))
+
+# ==============================================================================
+# EXPORTATION DES BASES DE DONNÉES EN CSV
+# ==============================================================================
+print("Sauvegarde des fichiers de production...")
+write.csv(synthetic_branches, "Data_Out/Ecobank_Togo_Branches.csv", row.names = FALSE)
+
+write.csv(synthetic_customers %>% select(-Creation_Year, -Environment, -Region, -City),
+          "Data_Out/Ecobank_Togo_Customers.csv", row.names = FALSE)
+
+write.csv(synthetic_transactions %>% select(Transaction_ID, Customer_ID, Ecobank_RIB_Account, Account_Type, Total_Balance, Transaction_Amount, Investment_Amount, Investment_Type, Transaction_Timestamp, Is_Fraud),
+          "Data_Out/Ecobank_Togo_Transactions.csv", row.names = FALSE)
+
+write.csv(synthetic_credits, "Data_Out/Ecobank_Togo_Microcredits.csv", row.names = FALSE)
+
+# ==============================================================================
+# ANALYSE ET RAPPORT TECHNIQUE KPI
+# ==============================================================================
+cat("\n=======================================================================\n")
+cat("          RAPPORT GLOBAL D'ACTIVITÉ : ECOBANK TOGO (SYNTHÉTIQUE)        ")
+cat("\n=======================================================================\n")
+
+# KPI Portefeuille Crédits
+credit_summary <- synthetic_credits %>%
+  summarise(Volume_Total = sum(Credit_Amount), Credit_Moyen = mean(Credit_Amount), Taux_Defaut = (sum(Credit_Status == "Défaut") / n()) * 100)
+
+cat(paste0("• Volume total du portefeuille de micro-crédits : ", format(credit_summary$Volume_Total, big.mark = " "), " F CFA\n"))
+
+```
+
+
+Let's find constant features that will not bring anything to the analysis.
+
+```{r before_PCA_2_0, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+cat(paste0("• Montant moyen accordé par micro-crédit       : ", format(round(credit_summary$Credit_Moyen), big.mark = " "), " F CFA\n"))
+cat(paste0("• Taux de défaut constaté sur le portefeuille   : ", round(credit_summary$Taux_Defaut, 2), " %\n"))
+```
+
+
+### KPI-1 : Fraude Bancaire
+
+```{r before_PCA_2_2_0, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+fraud_summary <- synthetic_transactions %>%
+  group_by(Is_Fraud) %>%
+  summarise(Panier_Moyen = mean(Transaction_Amount), Count = n())
+cat("\n--- ANALYSE COMPARATIVE DES COMPORTEMENTS (FRAUDE VS NORMAL) ---\n")
+print(as.data.frame(fraud_summary))
+cat("\nSimulation terminée avec succès. 4 fichiers CSV générés dans votre environnement.\n")
+
+```
+
+
+Let's Add a table containing information on transaction channels (e.g., over-the-counter withdrawals, operations on the Ecobank Mobile app, or via the T-Money/Moov Money partner network).
+To perfect this banking simulator for Ecobank Togo, we have integrated the dimension of distribution and payment channels, a crucial aspect of financial inclusion in West Africa.
+
+📱 Channel specifics in Togo
+
+The simulation takes into account the reality on the ground in Togo through four major channels, each with its own usage rules:  
+→ ***Mobile App (Ecobank Mobile)***: Used mainly in urban areas by a young or working population, for intermediate amounts.  
+→ ***Mobile Money (T-Money / Moov Money partnerships)***: The leading channel for micro-payments, very strong in rural and peri-urban areas, characterized by an immense volume of transactions but low amounts.  
+→ ***Branch counter (Branch)***: Favored by businesses (Business) or for very high-value withdrawals/deposits.  
+→ ***ATM (GAB / Distributeur)***: Used for cash withdrawals of standard amounts in urban areas.
+
+
+
+
+```{r Canaux_de_Transaction_Fraudes_Micro_Crédits_1_0, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+# ==============================================================================
+# SCRIPT BANCAIRE COMPLET CORRIGÉ : ECOBANK TOGO
+# Canaux de Transaction, Fraudes, Micro-Crédits & Rapports KPI
+# ==============================================================================
+
+if (!require("tidyverse")) install.packages("tidyverse")
+library(tidyverse)
+library(lubridate)
+library(scales)
+
+set.seed(228) # Code pays du Togo 🇹🇬
+
+# Configuration des volumes de données
+n_branches     <- 50
+n_customers    <- 5000
+n_transactions <- 15000
+
+# ==============================================================================
+# 1. SIMULATION DES STRUCTURES GÉOGRAPHIQUES ET DÉMOGRAPHIQUES
+# ==============================================================================
+togo_regions <- c("Maritime", "Plateaux", "Centrale", "Kara", "Savanes")
+togo_cities_mapping <- list(
+  "Maritime" = list(urban = c("Lomé", "Tsévié"), rural = c("Aného", "Tabligbo", "Kévé")),
+  "Plateaux" = list(urban = c("Kpalimé", "Atakpamé"), rural = c("Badou", "Notse", "Elavagnon")),
+  "Centrale" = list(urban = c("Sokodé"), rural = c("Blitta", "Tchamba", "Sotouboua")),
+  "Kara"     = list(urban = c("Kara"), rural = c("Bafilo", "Niamtougou", "Pagouda")),
+  "Savanes"  = list(urban = c("Dapaong"), rural = c("Mango", "Mandouri", "Tandjouaré"))
+)
+
+raw_ages <- round(rgamma(n_customers * 2, shape = 2.2, rate = 0.1))
+togo_bank_ages <- raw_ages[raw_ages >= 15 & raw_ages <= 85][1:n_customers]
+
+# DATASET 1: Agences Ecobank Togo
+synthetic_branches <- tibble(
+  Branch_ID = 1000:(1000 + n_branches - 1),
+  Region    = sample(togo_regions, size = n_branches, replace = TRUE, prob = c(0.45, 0.20, 0.12, 0.13, 0.10)),
+  Environment = sample(c("Urban", "Rural"), size = n_branches, replace = TRUE, prob = c(0.45, 0.55))
+) %>%
+  rowwise() %>%
+  mutate(
+    City = if(Environment == "Urban") sample(togo_cities_mapping[[Region]]$urban, 1) else sample(togo_cities_mapping[[Region]]$rural, 1),
+    Firm_Revenue = if(Environment == "Urban") round(rnorm(1, mean = 85000000, sd = 12000000)) else round(rnorm(1, mean = 35000000, sd = 6000000)),
+    Expenses     = round(Firm_Revenue * runif(1, 0.65, 0.88)),
+    Profit_Margin = round(((Firm_Revenue - Expenses) / Firm_Revenue) * 100, 2)
+  ) %>% ungroup()
+
+# DATASET 2: Clients (Correction de size = n_customers ici)
+print("Génération des clients et des structures de comptes bancaires...")
+synthetic_customers <- tibble(
+  Customer_ID   = 200000:(200000 + n_customers - 1),
+  Age           = togo_bank_ages,
+  Gender        = sample(c("F", "M"), size = n_customers, replace = TRUE, prob = c(0.51, 0.49)),
+  Customer_Type = sample(c("Individual", "Business", "Employee"), size = n_customers, replace = TRUE, prob = c(0.60, 0.25, 0.15)),
+  Bank_Name     = "ECOBANK",
+  Branch_ID     = sample(synthetic_branches$Branch_ID, size = n_customers, replace = TRUE), # CORRIGÉ
+  Creation_Year = sample(c(2024, 2025, 2026), size = n_customers, replace = TRUE, prob = c(1.0, 1.023, 1.023^2))
+) %>%
+  left_join(synthetic_branches %>% select(Branch_ID, City, Region, Environment), by = "Branch_ID") %>%
+  mutate(
+    Customer_Type = if_else(Gender == "F" & Customer_Type == "Business", sample(c("Business", "Individual"), 1, prob = c(0.8, 0.2)), Customer_Type),
+    Ecobank_RIB_Account = paste0("TG054", sprintf("%05d", Branch_ID), sprintf("%011d", Customer_ID), sprintf("%02d", (Customer_ID %% 97)))
+  )
+
+# DATASET 3: Portefeuille de Micro-Crédits
+synthetic_credits <- synthetic_customers %>%
+  filter(!is.na(Age)) %>%
+  mutate(Credit_Prob = case_when(
+    Customer_Type == "Business" ~ 0.45,
+    Gender == "F" & Environment == "Urban" ~ 0.35,
+    Environment == "Rural" & Age > 25 ~ 0.20,
+    TRUE ~ 0.08
+  )) %>%
+  rowwise() %>%
+  filter(runif(1) < Credit_Prob) %>%
+  mutate(
+    Credit_ID = 400000 + row_number(),
+    Sector    = case_when(
+      Customer_Type == "Business" ~ sample(c("Commerce", "Services", "Logistique"), 1),
+      Environment == "Rural" ~ "Agriculture/Élevage",
+      TRUE ~ sample(c("Artisanat", "Petit Commerce", "Consommation"), 1)
+    ),
+    Credit_Amount = case_when(
+      Sector == "Commerce" ~ round(runif(1, 5000000, 15000000)),
+      Sector == "Agriculture/Élevage" ~ round(runif(1, 300000, 2000000)),
+      TRUE ~ round(runif(1, 500000, 3500000))
+    ),
+    Interest_Rate = if_else(Sector == "Agriculture/Élevage", runif(1, 6.5, 9.5), runif(1, 10.0, 14.5)) %>% round(2),
+    Credit_Status = sample(c("Actif", "Remboursé", "Défaut"), 1, prob = c(0.82, 0.13, 0.05))
+  ) %>%
+  ungroup() %>%
+  select(Credit_ID, Customer_ID, Ecobank_RIB_Account, Sector, Credit_Amount, Interest_Rate, Credit_Status)
+
+# DATASET 4: Transactions
+print("Simulation des transactions avec segmentation par canal...")
+transaction_channels <- c("Ecobank Mobile", "Mobile Money (T-Money/Moov)", "Branch", "ATM")
+
+synthetic_transactions <- tibble(
+  Transaction_ID     = 300000:(300000 + n_transactions - 1),
+  Customer_ID        = sample(synthetic_customers$Customer_ID, size = n_transactions, replace = TRUE)
+) %>%
+  left_join(synthetic_customers %>% select(Customer_ID, Creation_Year, Age, Gender, Customer_Type, Environment, Ecobank_RIB_Account, Region), by = "Customer_ID") %>%
+  rowwise() %>%
+  mutate(
+    Account_Type = case_when(Customer_Type == "Business" ~ "Business", !is.na(Age) & Age < 25 ~ "Savings", TRUE ~ sample(c("Savings", "Current"), 1, prob = c(0.75, 0.25))),
+    Transaction_Hour = sample(0:23, 1, prob = c(rep(0.01, 6), rep(0.08, 12), rep(0.03, 6))),
+    Transaction_Date = sample(seq.Date(as.Date(paste0(Creation_Year, "-01-01")), as.Date("2026-12-31"), by="day"), 1),
+
+    Channel = case_when(
+      Customer_Type == "Business" ~ sample(transaction_channels, 1, prob = c(0.15, 0.05, 0.75, 0.05)),
+      !is.na(Age) & Age < 25 ~ sample(transaction_channels, 1, prob = c(0.40, 0.45, 0.05, 0.10)),
+      !is.na(Environment) & Environment == "Rural" ~ sample(transaction_channels, 1, prob = c(0.05, 0.80, 0.10, 0.05)),
+      TRUE ~ sample(transaction_channels, 1, prob = c(0.35, 0.25, 0.15, 0.25))
+    ),
+
+    Milieu_Multiplier = if(!is.na(Environment) & Environment == "Urban") 1.4 else 0.7,
+    Age_Multiplier    = if(is.na(Age)) 1.0 else if(Age < 25) 0.5 else if(Age < 55) 1.6 else 0.8,
+    Type_Multiplier   = if(Customer_Type == "Business") 2.5 else 1.0,
+
+    Channel_Multiplier = case_when(
+      Channel == "Mobile Money (T-Money/Moov)" ~ runif(1, 0.1, 0.4),
+      Channel == "Branch" ~ runif(1, 1.8, 3.5),
+      Channel == "ATM" ~ runif(1, 0.6, 1.1),
+      TRUE ~ 1.0
+    ),
+
+    Final_Multiplier  = Milieu_Multiplier * Age_Multiplier * Type_Multiplier * Channel_Multiplier,
+    Total_Balance      = round(exp(rnorm(1, mean = 11.8, sd = 0.9)) * Final_Multiplier),
+    Transaction_Amount = round(pmin(exp(rnorm(1, mean = 8.8, sd = 0.8)) * Final_Multiplier, Total_Balance * 0.45)),
+    Investment_Amount  = if(Account_Type == "Business") round(Total_Balance * runif(1, 0.15, 0.4)) else if(Account_Type == "Savings") round(Total_Balance * runif(1, 0.05, 0.2)) else 0,
+    Investment_Type    = case_when(Investment_Amount == 0 ~ NA_character_, Account_Type == "Business" ~ "Fixed Deposit", TRUE ~ sample(c("Fixed Deposit", "Recurring Deposit", "Mutual Fund"), 1, prob = c(0.4, 0.4, 0.2))),
+    Is_Fraud = 0
+  ) %>% ungroup()
+
+# Injection de la fraude (1.5%)
+print("Injection des comportements fraudeurs...")
+n_frauds <- round(n_transactions * 0.015)
+fraud_indices <- sample(1:n_transactions, n_frauds)
+
+synthetic_transactions[fraud_indices, ] <- synthetic_transactions[fraud_indices, ] %>%
+  mutate(
+    Is_Fraud = 1,
+    Channel = sample(c("Ecobank Mobile", "Mobile Money (T-Money/Moov)"), n(), replace = TRUE, prob = c(0.65, 0.35)),
+    Transaction_Hour = sample(1:4, n(), replace = TRUE),
+    Transaction_Amount = round(Total_Balance * runif(n(), 0.85, 0.98))
+  )
+
+synthetic_transactions <- synthetic_transactions %>%
+  mutate(Transaction_Timestamp = as.POSIXct(paste(Transaction_Date, sprintf("%02d:00:00", Transaction_Hour)), format="%Y-%m-%d %H:%M:%S"))
+
+# ==============================================================================
+# EXÉCUTION DU RAPPORT TECHNIQUE KPI (AVANT SÉPARATION DES EXPORTS)
+# ==============================================================================
+cat("\n=======================================================================\n")
+cat("          TABLEAU DE BORD KPI COMPLET : ECOBANK TOGO (CORRIGÉ)          ")
+cat("\n=======================================================================\n")
+
+# KPI Canaux et Fraudes
+channel_report <- synthetic_transactions %>%
+  group_by(Channel) %>%
+  summarise(
+    Nombre_Transactions = n(),
+    Part_de_Marche = round((n() / nrow(synthetic_transactions)) * 100, 1),
+    Panier_Moyen_FCFA = round(mean(Transaction_Amount)),
+    Taux_Fraude_Canal = round((sum(Is_Fraud == 1) / n()) * 100, 2)
+  ) %>% arrange(desc(Nombre_Transactions))
+
+print(as.data.frame(channel_report))
+
+# KPI Épargne par Région
+kpi_region <- synthetic_transactions %>%
+  group_by(Region) %>%
+  summarise(
+    Taux_Epargne = round((sum(Account_Type == "Savings") / n()) * 100, 1),
+    Volume_Region = sum(Transaction_Amount)
+  ) %>% arrange(desc(Volume_Region))
+
+```
+
+
+
+```{r Check_Micro_Crédits_0, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+cat("\n--- PERFORMANCE AND SAVINGS RATE BY REGION ---\n")
+kable(kpi_region) %>%
+ kable_styling("striped") %>%
+  add_footnote(c("this is only synthetic data ", "Be aware this is simulation just to jump in resolving ML and create AI from scratch."), notation = "alphabet")
+# print(as.data.frame(kpi_region))
+
+
+```
+
+
+
+
+```{r Check_Micro_Crédits_11, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+ 
+# KPI Micro-crédits
+total_credit_default <- synthetic_credits %>%
+  summarise(Volume_Octroye = sum(Credit_Amount), Part_Defaut = round((sum(Credit_Status == "Défaut") / n()) * 100, 2))
+cat("\n--- PORTFEUILLE CRÉDIT & RISQUES LOCAUX ---\n")
+cat(paste0("• Volume d'injection de liquidités via Micro-crédit : ", format(total_credit_default$Volume_Octroye, big.mark = " "), " F CFA\n"))
+
+
+
+
+cat(paste0("• Risque de défaut constaté sur le portefeuille      : ", total_credit_default$Part_Defaut, " %\n"))
+cat("=======================================================================\n")
+
+
+
+cat("\nCheck ratio-Urban/Rural distribution (45% - 55%) :\n")
+kbl(as.data.table(table(synthetic_customers$Environment) / nrow(synthetic_customers) * 100), 
+    format = "html",
+    # caption = "Vérification de la cohérence Urbain/Rural (Cible Togo: 45% Urbain) :",
+    col.names = c("Environment", "Percentage (%)")) %>% # Vos colonnes renommées ici
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+```
+
+
+```{r Check_Micro_Crédits_12, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+# KPI Micro-crédits
+total_credit_default <- synthetic_credits %>%
+  summarise(Volume_Octroye = sum(Credit_Amount), Part_Defaut = round((sum(Credit_Status == "Défaut") / n()) * 100, 2))
+
+cat("\n--- PORTFEUILLE CRÉDIT & RISQUES LOCAUX ---\n")
+cat(paste0("• Volume d'injection de liquidités via Micro-crédit : ", format(total_credit_default$Volume_Octroye, big.mark = " "), " F CFA\n"))
+cat(paste0("• Risque de défaut constaté sur le portefeuille      : ", total_credit_default$Part_Defaut, " %\n"))
+cat("=======================================================================\n")
+
+
+```
+
+
+```{r Canaux_de_Transaction_Fraudes_Micro_Crédits_2, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+# 1. Vérifier et créer le dossier de sortie local pour éviter l'erreur de connexion
+if (!dir.exists("Data_Out")) {
+  dir.create("Data_Out")
+}
+
+# 2. Appliquer le select correctement sur l'objet de données
+final_transactions <- synthetic_transactions %>%
+  select(
+    Transaction_ID,
+    Customer_ID,
+    Ecobank_RIB_Account,
+    Account_Type,
+    Channel,
+    Total_Balance,
+    Transaction_Amount,
+    Investment_Amount,
+    Investment_Type,
+    Transaction_Timestamp,
+    Is_Fraud
+  )
+
+# 3. Sauvegarder le fichier proprement dans le dossier local "Data_Out"
+write.csv(final_transactions, "Data_Out/Ecobank_Togo_Transactions.csv", row.names = FALSE)
+
+print("Le fichier final 'Ecobank_Togo_Transactions.csv' a été nettoyé et sauvegardé avec succès dans le dossier Data_Out !")
+
+
+
+```
+
+
+```{r Canaux_de_Transaction_Fraudes_Micro_Crédits_2_0, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+kbl(head(final_transactions), caption = "fichier final 'Ecobank_Togo_Transactions") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+```
+
+
+```{r Canaux_de_Transaction_Fraudes_Micro_Crédits_3, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+
+cat("\n=======================================================================\n")
+cat("          TABLEAU DE BORD KPI : CANAUX DE DISTRIBUTION & FRAUDES        ")
+cat("\n=======================================================================\n")
+
+
+```
+
+
+
+### KPI-2 : Usage analysis and average basket size by channel
+
+```{r Canaux_de_Transaction_Fraudes_Micro_Crédits_4, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+
+channel_report <- final_transactions %>%
+  group_by(Channel) %>%
+  summarise(Nombre_Transactions = n(),Part_de_Marche = round((n() / nrow(final_transactions)) * 100, 1),Panier_Moyen_FCFA = round(mean(Transaction_Amount)),Taux_Fraude_Canal = round((sum(Is_Fraud == 1) / n()) * 100, 2)) %>%
+  arrange(desc(Nombre_Transactions))
+
+
+```
+
+
+```{r KPI_1_Taux_de_micro_crédits_0, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+kbl(head(channel_report), caption = "Usage analysis and average basket size by channel") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+```
+
+
+### KPI-3 : Overall default rate on microloans
+
+
+```{r Canaux_de_Transaction_Fraudes_Micro_Crédits_5, echo=TRUE,error=FALSE, warning=FALSE, message=FALSE}
+
+total_credit_default <- synthetic_credits %>%
+  summarise(Volume_Octroye = sum(Credit_Amount), Defaut_Moyen = mean(Credit_Amount[Credit_Status == "Défaut"]), Part_Defaut = round((sum(Credit_Status == "Défaut") / n()) * 100, 2))
+cat("\n--- PORTFEUILLE CRÉDIT & RISQUES ---\n")
+
+```
+
+
+
+```{r KPI_2_Taux_de_micro_crédits_0, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+kbl(head(total_credit_default), caption = "PORTFEUILLE CRÉDIT & RISQUES") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+```
+
+
+
+```{r KPI_2_Taux_de_micro_crédits_1, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+cat("=======================================================================\n")
+kbl(total_credit_default$Volume_Octroye, caption = "Volume d'injection de liquidités via Micro-crédit :") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+cat("=======================================================================\n")
+
+```
+
+
+```{r KPI_2_Taux_de_micro_crédits_2, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+cat("=======================================================================\n")
+kbl(total_credit_default$Part_Defaut, caption = "Risque de défaut constaté sur le portefeuille") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE)
+cat("=======================================================================\n")
+
+```
+
+
+Here is the complete, cleaned,  script.   
+It contains all datasets, the predictive target logic, the Ecobank brand color palette, and the ggplot2 automated visual outputs.
+
+```{r final_dataset_with_all_targets_1, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+
+library(tidyverse)
+library(lubridate)
+library(scales)
+
+set.seed(228) # Togo Seed
+
+# Configuration of data volumes
+n_branches     <- 50
+n_customers    <- 5000
+n_transactions <- 15000
+
+# ==============================================================================
+# 1. GEOGRAPHIC AND DEMOGRAPHIC STRUCTURE SIMULATION
+# ==============================================================================
+print("Simulating geographic and demographic structures...")
+
+togo_regions <- c("Maritime", "Plateaux", "Centrale", "Kara", "Savanes")
+togo_cities_mapping <- list(
+  "Maritime" = list(urban = c("Lomé", "Tsévié"), rural = c("Aného", "Tabligbo", "Kévé")),
+  "Plateaux" = list(urban = c("Kpalimé", "Atakpamé"), rural = c("Badou", "Notse", "Elavagnon")),
+  "Centrale" = list(urban = c("Sokodé"), rural = c("Blitta", "Tchamba", "Sotouboua")),
+  "Kara"     = list(urban = c("Kara"), rural = c("Bafilo", "Niamtougou", "Pagouda")),
+  "Savanes"  = list(urban = c("Dapaong"), rural = c("Mango", "Mandouri", "Tandjouaré"))
+)
+
+raw_ages <- round(rgamma(n_customers * 2, shape = 2.2, rate = 0.1))
+togo_bank_ages <- raw_ages[raw_ages >= 15 & raw_ages <= 85][1:n_customers]
+
+# DATASET 1: Ecobank Togo Branches
+synthetic_branches <- tibble(
+  Branch_ID = 1000:(1000 + n_branches - 1),
+  Region    = sample(togo_regions, size = n_branches, replace = TRUE, prob = c(0.63, 0.15, 0.02, 0.13, 0.07)),
+  Environment = sample(c("Urban", "Rural"), size = n_branches, replace = TRUE, prob = c(0.45, 0.55))
+) %>%
+  rowwise() %>%
+  mutate(
+    City = if(Environment == "Urban") sample(togo_cities_mapping[[Region]]$urban, 1) else sample(togo_cities_mapping[[Region]]$rural, 1),
+    Firm_Revenue = if(Environment == "Urban") round(rnorm(1, mean = 85000000, sd = 12000000)) else round(rnorm(1, mean = 35000000, sd = 6000000)),
+    Expenses     = round(Firm_Revenue * runif(1, 0.65, 0.88)),
+    Profit_Margin = round(((Firm_Revenue - Expenses) / Firm_Revenue) * 100, 2)
+  ) %>% ungroup()
+
+# DATASET 2: Customers with Official Account Numbers (WAEMU/Togo BBAN)
+synthetic_customers <- tibble(
+  Customer_ID   = 200000:(200000 + n_customers - 1),
+  Age           = togo_bank_ages,
+  Gender        = sample(c("F", "M"), size = n_customers, replace = TRUE, prob = c(0.51, 0.49)),
+  Customer_Type = sample(c("Individual", "Business", "Employee"), size = n_customers, replace = TRUE, prob = c(0.60, 0.25, 0.15)),
+  Bank_Name     = "ECOBANK",
+  Branch_ID     = sample(synthetic_branches$Branch_ID, size = n_customers, replace = TRUE),
+  Creation_Year = sample(c(2024, 2025, 2026), size = n_customers, replace = TRUE, prob = c(1.0, 1.023, 1.023^2))
+) %>%
+  left_join(synthetic_branches %>% select(Branch_ID, City, Region, Environment), by = "Branch_ID") %>%
+  mutate(
+    Customer_Type = if_else(Gender == "F" & Customer_Type == "Business", sample(c("Business", "Individual"), 1, prob = c(0.8, 0.2)), Customer_Type),
+    Ecobank_RIB_Account = paste0("TG054", sprintf("%05d", Branch_ID), sprintf("%011d", Customer_ID), sprintf("%02d", (Customer_ID %% 97)))
+  )
+
+# ==============================================================================
+# 2. MICRO-CREDITS MODULE (Development Projects Portfolio)
+# ==============================================================================
+print("Simulating micro-credits portfolio...")
+
+synthetic_credits <- synthetic_customers %>%
+  filter(!is.na(Age)) %>%
+  mutate(Credit_Prob = case_when(
+    Customer_Type == "Business" ~ 0.45,
+    Gender == "F" & Environment == "Urban" ~ 0.35, 
+    Environment == "Rural" & Age > 25 ~ 0.20,      
+    TRUE ~ 0.08
+  )) %>%
+  rowwise() %>%
+  filter(runif(1) < Credit_Prob) %>%
+  mutate(
+    Credit_ID = 400000 + row_number(),
+    Sector    = case_when(
+      Customer_Type == "Business" ~ sample(c("Commerce", "Services", "Logistics"), 1),
+      Environment == "Rural" ~ "Agriculture/Livestock",
+      TRUE ~ sample(c("Handicraft", "Retail Commerce", "Consumption"), 1)
+    ),
+    Credit_Amount = case_when(
+      Sector == "Commerce" ~ round(runif(1, 5000000, 15000000)),
+      Sector == "Agriculture/Livestock" ~ round(runif(1, 300000, 2000000)),
+      TRUE ~ round(runif(1, 500000, 3500000))
+    ),
+    Interest_Rate = if_else(Sector == "Agriculture/Livestock", runif(1, 6.5, 9.5), runif(1, 10.0, 14.5)) %>% round(2),
+    Credit_Status = sample(c("Active", "Repaid", "Default"), 1, prob = c(0.82, 0.13, 0.05))
+  ) %>%
+  ungroup() %>%
+  select(Credit_ID, Customer_ID, Ecobank_RIB_Account, Sector, Credit_Amount, Interest_Rate, Credit_Status)
+
+# ==============================================================================
+# 3. TRANSACTIONS & BANKING FRAUD SIMULATION MODULE
+# ==============================================================================
+print("Simulating transactions and injecting fraud patterns...")
+
+synthetic_transactions <- tibble(
+  Transaction_ID     = 300000:(300000 + n_transactions - 1),
+  Customer_ID        = sample(synthetic_customers$Customer_ID, size = n_transactions, replace = TRUE)
+) %>%
+  left_join(synthetic_customers %>% select(Customer_ID, Creation_Year, Age, Gender, Customer_Type, Environment, Ecobank_RIB_Account), by = "Customer_ID") %>%
+  rowwise() %>%
+  mutate(
+    Account_Type = case_when(Customer_Type == "Business" ~ "Business", !is.na(Age) & Age < 25 ~ "Savings", TRUE ~ sample(c("Savings", "Current"), 1, prob = c(0.75, 0.25))),
+    Transaction_Hour = sample(0:23, 1, prob = c(rep(0.01, 6), rep(0.08, 12), rep(0.03, 6))),
+    Transaction_Date = sample(seq.Date(as.Date(paste0(Creation_Year, "-01-01")), as.Date("2026-12-31"), by="day"), 1),
+    
+    Milieu_Multiplier = if(!is.na(Environment) & Environment == "Urban") 1.4 else 0.7,
+    Age_Multiplier    = if(is.na(Age)) 1.0 else if(Age < 25) 0.5 else if(Age < 55) 1.6 else 0.8,
+    Type_Multiplier   = if(Customer_Type == "Business") 2.5 else 1.0,
+    Final_Multiplier  = Milieu_Multiplier * Age_Multiplier * Type_Multiplier,
+    
+    Total_Balance      = round(exp(rnorm(1, mean = 11.8, sd = 0.9)) * Final_Multiplier),
+    Transaction_Amount = round(pmin(exp(rnorm(1, mean = 8.8, sd = 0.8)) * Final_Multiplier, Total_Balance * 0.45)),
+    
+    Investment_Amount  = if(Account_Type == "Business") round(Total_Balance * runif(1, 0.15, 0.4)) else if(Account_Type == "Savings") round(Total_Balance * runif(1, 0.05, 0.2)) else 0,
+    Investment_Type    = case_when(Investment_Amount == 0 ~ NA_character_, Account_Type == "Business" ~ "Fixed Deposit", TRUE ~ sample(c("Fixed Deposit", "Recurring Deposit", "Mutual Fund"), 1, prob = c(0.4, 0.4, 0.2))),
+    Is_Fraud = 0
+  ) %>%
+  ungroup()
+
+print("Injecting outlier fraud values...")
+n_frauds <- round(n_transactions * 0.015)
+fraud_indices <- sample(1:n_transactions, n_frauds)
+
+synthetic_transactions[fraud_indices, ] <- synthetic_transactions[fraud_indices, ] %>%
+  mutate(
+    Is_Fraud = 1,
+    Transaction_Hour = sample(1:4, n(), replace = TRUE), 
+    Transaction_Amount = round(Total_Balance * runif(n(), 0.90, 0.99)) 
+  )
+
+synthetic_transactions <- synthetic_transactions %>%
+  mutate(Transaction_Timestamp = as.POSIXct(paste(Transaction_Date, sprintf("%02d:00:00", Transaction_Hour)), tz = "UTC"))
+
+# ==============================================================================
+# 4. TARGET ENGINEERING: CHURN, RETENTION & CAMPAIGN
+# ==============================================================================
+print("Engineering predictive model targets and behavioral proxies...")
+
+customer_behavior <- synthetic_transactions %>%
+  group_by(Customer_ID) %>%
+  summarise(
+    Total_Transactions = n(),
+    Last_Active_Date   = max(Transaction_Date),
+    Current_Balance    = last(Total_Balance), 
+    Total_Invested     = sum(Investment_Amount, na.rm = TRUE),
+    Victim_Of_Fraud    = max(Is_Fraud)
+  )
+
+customer_credits_summary <- synthetic_credits %>%
+  group_by(Customer_ID) %>%
+  summarise(
+    Active_Credits_Count = sum(Credit_Status == "Active"),
+    Has_Credit_Default   = max(Credit_Status == "Default")
+  )
+
+final_banking_dataset <- synthetic_customers %>%
+  left_join(customer_behavior, by = "Customer_ID") %>%
+  left_join(customer_credits_summary, by = "Customer_ID") %>%
+  mutate(
+    Total_Transactions   = coalesce(Total_Transactions, 0L),
+    Current_Balance      = coalesce(Current_Balance, 0),
+    Total_Invested       = coalesce(Total_Invested, 0),
+    Victim_Of_Fraud      = coalesce(Victim_Of_Fraud, 0),
+    Active_Credits_Count = coalesce(Active_Credits_Count, 0L),
+    Has_Credit_Default   = coalesce(Has_Credit_Default, 0),
+    
+    Target_Churn = if_else(Current_Balance < 10000 | Last_Active_Date < as.Date("2025-06-01") | Has_Credit_Default == 1, 1, 0),
+    Target_Retention = if_else(Target_Churn == 0 & ((Current_Balance > 2000000 & Creation_Year <= 2025) | (Total_Invested > 500000) | (Victim_Of_Fraud == 1)), 1, 0),
+    Target_Campaign = if_else(Target_Churn == 0 & Environment == "Urban" & Total_Invested == 0 & Current_Balance > 500000, 1, 0)
+  )
+
+
+```
+
+
+Here is the proportion of churn Target
+```{r target_proportions_1, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+print("Distribution calculated:")
+print(table(Churn = final_banking_dataset$Target_Churn))
+print(prop.table(table(Target_Retention = final_banking_dataset$Target_Churn)))
+```
+
+
+
+Here is the proportion of Retention Target
+```{r target_proportions_2, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+print(" distributions Distribution calculated:")
+print(table(Target_Retention = final_banking_dataset$Target_Retention))
+print(prop.table(table(Target_Retention = final_banking_dataset$Target_Retention)))
+```
+
+
+
+
+
+Here is the proportion of Retention Target
+```{r target_proportions_3, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+print(" distributions Distribution calculated:")
+print(table(Target_Campaign = final_banking_dataset$Target_Campaign))
+print(prop.table(table(Target_Campaign = final_banking_dataset$Target_Campaign)))
+```
+
+
+
+
+```{r final_dataset_with_all_targets_2, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+
+
+
+# ==============================================================================
+# 5. DATA VISUALIZATION MODULE (ggplot2)
+# ==============================================================================
+print("Generating charts with corporate color themes...")
+
+ecobank_binary <- c("0" = "#D3D3D3", "1" = "#005B7F") 
+
+theme_ecobank_en <- function() {
+  theme_minimal(base_family = "sans") +
+    theme(
+plot.title = element_text(face = "bold", size = 13, color = "#111111", 
+margin = margin(b = 8)),
+plot.subtitle = element_text(size = 9, color = "#555555", margin = margin(b = 12)),
+axis.title = element_text(face = "bold", size = 10, color = "#333333"),
+panel.grid.minor = element_blank(),
+legend.position = "top",strip.background = element_rect(fill = "#005B7F", 
+color = NA),strip.text = element_text(color = "white", face = "bold", size = 10))}
+
+
+```
+
+
+
+
+
+```{r final_dataset_with_all_targets_3, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+
+# CHART 1: Churn Rate Analysis across Togo Regions
+plot_churn <- final_banking_dataset %>%group_by(Region) %>%summarise(Churn_Rate = mean(Target_Churn)) %>%ggplot(aes(x = reorder(Region, -Churn_Rate), y = Churn_Rate)) +geom_col(fill = "#005B7F", width = 0.55) +geom_text(aes(label = percent(Churn_Rate, accuracy = 0.1)), vjust = -0.5, fontface = "bold", size = 3.5) +scale_y_continuous(labels = percent_format()) +labs(title = "Ecobank Togo: Customer Churn Risk Profile",subtitle = "Modelled churn rate distributed across regional geographic structures",x = "Togo Region",y = "Churn Rate (%)") +theme_ecobank_en()
+
+
+```
+
+
+
+
+
+
+
+
+```{r final_dataset_with_all_targets_4, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+
+
+# CHART 2: Financial Assets Portfolio of High-Priority Retention Segments
+
+plot_retention <- final_banking_dataset %>%filter(Target_Retention == 1) %>%ggplot(aes(x = Customer_Type, y = Current_Balance, fill = Environment)) +geom_boxplot(alpha = 0.85, outlier.color = "#D9534F") +scale_y_log10(labels = label_number(suffix = " F", big.mark = " ")) +scale_fill_manual(values = c("Rural" = "#00A3A6", "Urban" = "#005B7F")) +labs(title = "Financial Overview of Key Accounts Targeted for Retention",subtitle = "Current balance distributions (log10 scale) by customer segment and environment",x = "Customer Classification",y = "Account Balance (FCFA)",fill = "Environment Type:") +theme_ecobank_en()
+
+
+print(plot_retention)
+```
+
+
+
+
+
+
+
+```{r final_dataset_with_all_targets_5, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+
+
+
+
+#CHART 3: Cross-Sell Marketing Campaign Market Penetration
+plot_campaign <- final_banking_dataset %>%group_by(Region, Target_Campaign) %>%summarise(Customer_Count = n(), .groups = 'drop') %>%ggplot(aes(x = Region, y = Customer_Count, fill = factor(Target_Campaign))) +geom_col(position = "fill", width = 0.55) +scale_y_continuous(labels = percent_format()) +scale_fill_manual(values = ecobank_binary, labels = c("0" = "Out of Target", "1" = "Campaign Target")) +labs(title = "Eligibility Mapping for Wealth Cross-Sell Campaigns",subtitle = "Proportion of urban customer base eligible for investment product onboarding",x = "Region",y = "Customer Base Share (%)",fill = "Eligibility Status:") +theme_ecobank_en()
+#Display plots in the IDE interfaceprint(plot_churn)
+
+print(plot_campaign)
+
+
+
+```
+
+
+
+
+
+
+```{r final_dataset_with_all_targets_6, echo=TRUE, fig.cap="A caption", out.width = '100%'}
+
+
+#Display plots in the IDE interfaceprint(plot_churn)
+print(plot_retention)
+print(plot_campaign)
+
+
+#==============================================================================
+#  6. AUTOMATED FILE EXPORT SYSTEM
+#==============================================================================
+  print("Executing automated export sequence...")
+# 6.1 Export the complete processed dataset
+
+
+write.csv(final_banking_dataset, "Data_Out/ecobank_togo_customer_targets.csv", row.names = FALSE)
+
+#6.2 Export the graphical analytics as high-resolution images
+library(tidyverse)
+library(ggplot2)
+library(scales) # <--- Ajoutez cette ligne pour activer la fonction percent()
+
+ ggsave("Data_Out/ecobank_plot_churn_analysis.png", plot = plot_churn, width = 8, height = 5, dpi = 300)
+ ggsave("Data_Out/ecobank_plot_retention_overview.png", plot = plot_retention, width = 8, height = 5, dpi = 300)
+ ggsave("Data_Out/ecobank_plot_campaign_mapping.png", plot = plot_campaign, width = 8, height = 5, dpi = 300)
+print("SUCCESS: 3 High-resolution analytic visualizations exported (.png format).")
+print("Process completed smoothly.")
+
+
+```
