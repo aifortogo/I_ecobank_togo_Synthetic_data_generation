@@ -5,7 +5,7 @@ Good AI starts with a real problem, not a tool. This initiative turns AI ideas i
 
 Real data is often out of reach because of privacy, banking secrecy and confidentiality. So everything shared here uses **synthetic data**. You can learn, reuse and adapt it freely, with no confidentiality risk.
 
-The goal is to encourage **emulation**: to show what is possible, to give you a starting point, and to invite you to build on it, improve it and share your own cases.
+**The goal is to encourage emulation**: to show what is possible, to give you a starting point, and to invite you to build on it, improve it, share your own cases, and from there build your own needed AI tools.
 
 # Synthetic banking data for Ecobank Togo 🇹🇬
 
