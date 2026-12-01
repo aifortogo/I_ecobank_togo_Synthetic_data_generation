@@ -1,3 +1,12 @@
+# Who is this for? :
+**Sharing data science, analytics and AI knowledge to inspire the next generation of practitioners in Togo and West Africa.**
+
+Good AI starts with a real problem, not a tool. This initiative turns AI ideas into **practical business cases** that help people and organisations in the region, step by step: from the business question, to the data, to the model, to the decision.
+
+Real data is often out of reach because of privacy, banking secrecy and confidentiality. So everything shared here uses **synthetic data**. You can learn, reuse and adapt it freely, with no confidentiality risk.
+
+The goal is to encourage **emulation**: to show what is possible, to give you a starting point, and to invite you to build on it, improve it and share your own cases.
+
 # Synthetic banking data for Ecobank Togo 🇹🇬
 
 **Step 1 of the [AI for Togo](https://github.com/aifortogo) use case "Customer churn in retail banking".**
