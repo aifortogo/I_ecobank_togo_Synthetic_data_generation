@@ -6,10 +6,6 @@ message("Successfully loaded .Rprofile")
 options(BingMapsKey="whateverBingGivesYouForYourKey")
 options(java.parameters = "-Xss2560k")
 
-#Sys.setenv(http_proxy = "http://httppxemea.srv.volvo.com:8080")
-#options(RCurlOptions = list(proxy = "http://httppxemea.srv.volvo.com:8080"))
-# HTTPSProxy = https://A348022:Elodie31977;@httppxemea.srv.volvo.com:8080/
- 
 options(warn = -1)
 
 ## See http://gettinggeneticsdone.blogspot.com/2013/06/customize-rprofile.html
